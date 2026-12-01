@@ -92,6 +92,21 @@ export default function App() {
     return out;
   }, [feedDetectionsSoFar]);
 
+  // Unified clock: keep simulation time `T` smoothly locked to feed line position (no fighting clocks or resets)
+  useEffect(() => {
+    if (!feedReport) return;
+    setPlaying(false);
+    const firstAtk = feedReport.detections?.[0]?.line_no ?? 1;
+    const total = feedReport.lines?.length || 100;
+    if (feedCursor < firstAtk) {
+      setTime(0);
+    } else {
+      const span = Math.max(1, total - firstAtk);
+      const syncedT = Math.min(MAX_T, Math.round(((feedCursor - firstAtk) / span) * 145));
+      setTime(syncedT);
+    }
+  }, [feedCursor, feedReport]);
+
   // Whenever the live stream crosses a new attack line (or is scrubbed back), auto-sync the Twin & Map!
   useEffect(() => {
     if (!feedReport) return;
@@ -102,16 +117,12 @@ export default function App() {
     setAttacked(feedAttackedSoFar);
     if (!feedAttackedSoFar.length) {
       setResult(null);
-      setPlaying(false);
-      setTime(0);
       return;
     }
     let cancelled = false;
     simulate(feedAttackedSoFar, isolated, crews).then((sim) => {
       if (cancelled) return;
       setResult(sim);
-      setTime((prev) => (prev === 0 || prev >= MAX_T ? 35 : prev));
-      setPlaying(true);
     });
     return () => { cancelled = true; };
   }, [feedAttackedSoFar, isolated, crews, feedReport]);
