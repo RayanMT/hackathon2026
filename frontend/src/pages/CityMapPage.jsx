@@ -62,11 +62,11 @@ function clampView(vx, vy, vw, vh) {
   };
 }
 
-function pinCode(nid) {
+function pinCode(nid, hasTank) {
   if (nid === "hospital_water") return "H";
-  if (nid.startsWith("plc_pump")) return "P";
+  if (nid.startsWith("plc_pump")) return hasTank ? "P+T" : "P";
   if (nid === "water_tank") return "T";
-  if (nid === "plc_treatment") return "TR";
+  if (nid === "plc_treatment") return hasTank ? "T+R" : "TR";
   if (nid === "chlorine_sensor") return "Cl";
   if (nid === "power_substation") return "E";
   if (nid === "backup_generator") return "G";
@@ -106,22 +106,17 @@ function zoneStatusAt(props, result, time) {
   const pumpsBroken = props.redundant_water
     ? props.pump_nodes.every((pid) => stateAt(result, pid, time) !== null)
     : props.pump_nodes.some((pid) => stateAt(result, pid, time) !== null);
-  const treatmentBroken = props.treatment_nodes.some((tid) => stateAt(result, tid, time) !== null);
 
+  // Orange warning applies ONLY as a pre-warning before RED (water outage / tank draining), never before yellow
   if (waterMeta && waterMeta.state !== "ok" && waterMeta.down_at > time && pumpsBroken) {
     const minsLeft = waterMeta.down_at - time;
+    const hasTank = props.has_local_tank || props.zone === "hospital";
     return {
       code: "warning",
-      label: props.zone === "hospital" ? `TANK DRAINING (${minsLeft}m)` : `FAILING IN ${minsLeft}m`,
-      detail: `Local pump offline — loses water at T+${waterMeta.down_at}m`,
-    };
-  }
-  if (qualMeta && qualMeta.state !== "ok" && qualMeta.down_at > time && treatmentBroken) {
-    const minsLeft = qualMeta.down_at - time;
-    return {
-      code: "warning",
-      label: `QUALITY AT RISK (${minsLeft}m)`,
-      detail: `Treatment offline — water quality degrades at T+${qualMeta.down_at}m`,
+      label: hasTank ? `TANK DRAINING (${minsLeft}m)` : `FAILING IN ${minsLeft}m`,
+      detail: hasTank
+        ? `On-site reservoir buying time — empties at T+${waterMeta.down_at}m`
+        : `Direct-boost pump offline — loses water at T+${waterMeta.down_at}m`,
     };
   }
   return { code: "ok", label: "Normal", detail: "Water supply & quality normal" };
@@ -131,7 +126,7 @@ export default function CityMapPage(props) {
   const {
     graph, result, time, setTime, playing, setPlaying,
     attacked, isolated, mode, setMode,
-    onNodeClick, run, clear, labels,
+    onNodeClick, run, clear, labels, go, feed,
   } = props;
 
   const [hoveredId, setHoveredId] = useState(null);
@@ -563,6 +558,9 @@ export default function CityMapPage(props) {
                   }}
                 >
                   <title>{`${f.props.label_he} — ${f.props.role} (Click to ${mode})`}</title>
+                  {f.props.has_tank && (
+                    <circle r="22" fill="none" stroke="#06b6d4" strokeWidth="2.8" strokeDasharray="6 3" />
+                  )}
                   {(st === "compromised" || isAttacked) && (
                     <circle r="29" className="geo-pin-pulse" fill="none" stroke="#ef4444" strokeWidth="3.6" />
                   )}
@@ -573,7 +571,7 @@ export default function CityMapPage(props) {
                     strokeWidth={isAttacked || isIsolated ? 4.2 : 2.8}
                     strokeDasharray={isIsolated ? "6 3" : undefined}
                   />
-                  <text y="5" textAnchor="middle" className="geo-pin-code">{pinCode(nid)}</text>
+                  <text y="5" textAnchor="middle" className="geo-pin-code">{pinCode(nid, f.props.has_tank)}</text>
                   <rect x="-98" y="20" width="196" height="25" rx="6" fill="#070d1a" fillOpacity="0.9" stroke="#334155" strokeWidth="1.4" />
                   <text y="37" textAnchor="middle" className="geo-pin-label">
                     {labels[nid] || f.props.label_en}
@@ -583,6 +581,95 @@ export default function CityMapPage(props) {
             })}
           </svg>
         </div>
+
+        {/* Live Parallel Telemetry Stream Dock (synced with Data Feed page!) */}
+        {feed && (
+          <div className="geo-feed-dock">
+            {!feed.report ? (
+              <div className="row between wrap">
+                <span className="muted">
+                  <strong style={{ color: "#e2e8f0" }}>Live SCADA / SOC Stream:</strong> No feed running.
+                </span>
+                <div className="row">
+                  {feed.presets?.[0] && (
+                    <button
+                      className="primary"
+                      style={{ padding: "5px 12px", fontSize: 12 }}
+                      disabled={feed.busy}
+                      onClick={() => feed.loadPreset(feed.presets[0].name)}
+                    >
+                      Start Live Feed ({feed.presets[0].lines} lines)
+                    </button>
+                  )}
+                  <button className="ghost small" onClick={() => go("feed")}>
+                    Open Full Feed / Upload
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="row between wrap" style={{ gap: 8 }}>
+                  <div className="row" style={{ gap: 6 }}>
+                    <span className={"geo-live-dot" + (feed.streaming ? " on" : "")} />
+                    <strong style={{ fontSize: 12 }}>
+                      LIVE FEED · L{feed.cursor}/{feed.report.lines.length}
+                    </strong>
+                    <span className={feed.detectionsSoFar.length ? "red" : "green"} style={{ fontSize: 12, fontWeight: 700 }}>
+                      ({feed.detectionsSoFar.length}/{feed.report.detections.length} attacks)
+                    </span>
+                    <button
+                      className="primary"
+                      style={{ padding: "3px 10px", fontSize: 11.5 }}
+                      onClick={() => {
+                        if (feed.cursor >= feed.report.lines.length) feed.setCursor(0);
+                        feed.setStreaming(!feed.streaming);
+                      }}
+                    >
+                      {feed.streaming ? "Pause" : feed.cursor >= feed.report.lines.length ? "Replay" : "Play"}
+                    </button>
+                    <button
+                      className="ghost small"
+                      style={{ padding: "3px 8px", fontSize: 11.5 }}
+                      disabled={feed.cursor >= feed.report.lines.length}
+                      onClick={feed.jumpNext}
+                    >
+                      Next Attack -&gt;
+                    </button>
+                    <button
+                      className="ghost small"
+                      style={{ padding: "3px 8px", fontSize: 11.5 }}
+                      onClick={() => { feed.setStreaming(false); feed.setCursor(0); }}
+                    >
+                      Reset
+                    </button>
+                  </div>
+                  <div className="row" style={{ flex: 1, minWidth: 160, maxWidth: 300 }}>
+                    <input
+                      type="range"
+                      min="0"
+                      max={feed.report.lines.length}
+                      value={feed.cursor}
+                      onChange={(e) => { feed.setStreaming(false); feed.setCursor(+e.target.value); }}
+                    />
+                  </div>
+                </div>
+                <div className="geo-feed-lines">
+                  {feed.report.lines.slice(Math.max(0, feed.cursor - 3), feed.cursor).map((l) => (
+                    <div key={l.line_no} className={"geo-feed-line" + (l.is_attack ? " atk" : "")}>
+                      <span className="mono" style={{ minWidth: 32 }}>L{l.line_no}</span>
+                      <span className="mono" style={{ minWidth: 92, color: l.is_attack ? "#fca5a5" : "#38bdf8" }}>{l.source}</span>
+                      <span className="mono" style={{ minWidth: 108, color: "#e2e8f0" }}>{l.asset}</span>
+                      <span className="geo-feed-msg">{l.msg}</span>
+                    </div>
+                  ))}
+                  {feed.cursor === 0 && (
+                    <div className="muted" style={{ fontSize: 11.5 }}>Press Play or Next Attack to stream live telemetry onto the map.</div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        )}
 
         <div className="legend">
           <span><i style={{ background: "#38bdf8" }} />Normal</span>
@@ -700,7 +787,9 @@ export default function CityMapPage(props) {
               </div>
               <div className="hint" style={{ marginTop: 8 }}>
                 Fed by: <b>{activeZone.props.pump_nodes.map((id) => labels[id] || id).join(" + ")}</b>
-                {activeZone.props.redundant_water ? " (via 2h Water Tank)" : ""}
+                {activeZone.props.has_local_tank
+                  ? ` (On-site tank: +${activeZone.props.buffer_minutes}m buffer)`
+                  : " (Direct boost: 15m, no tank)"}
               </div>
               <div className="hint">{activeZoneStatus.detail}</div>
             </div>
