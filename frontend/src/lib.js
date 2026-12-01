@@ -16,7 +16,7 @@ export const STATE = {
   isolated:    { color: "#94a3b8", text: "ISOLATED" },
 };
 
-export const MAX_T = 240; // minutes shown on the timeline
+export const MAX_T = 300; // minutes shown on the timeline (5 hours)
 
 export async function fetchGraph() {
   return (await fetch("/api/graph")).json();
@@ -26,7 +26,7 @@ export async function simulate(attacked, isolated, crews, attackTimes = {}) {
   const r = await fetch("/api/simulate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ attacked, isolated, crews, attack_times: attackTimes }),
+    body: JSON.stringify({ attacked, isolated, crews, horizon: MAX_T, attack_times: attackTimes }),
   });
   return r.json();
 }

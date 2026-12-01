@@ -84,10 +84,17 @@
       "criticality": 2
     },
     {
-      "id": "ot_switch",
-      "label": "OT Switch",
+      "id": "ot_switch_north",
+      "label": "OT Switch (North)",
       "type": "network",
-      "x": 580,
+      "x": 160,
+      "y": 360
+    },
+    {
+      "id": "ot_switch_south",
+      "label": "OT Switch (South)",
+      "type": "network",
+      "x": 860,
       "y": 360
     },
     {
@@ -331,51 +338,56 @@
     ],
     [
       "scada_server",
-      "ot_switch",
+      "ot_switch_north",
       2
     ],
     [
-      "ot_switch",
+      "scada_server",
+      "ot_switch_south",
+      2
+    ],
+    [
+      "scada_server",
       "hmi",
       1
     ],
     [
-      "ot_switch",
+      "ot_switch_south",
       "plc_pump_center",
       2
     ],
     [
-      "ot_switch",
+      "ot_switch_north",
       "plc_pump_dv",
       3
     ],
     [
-      "ot_switch",
+      "ot_switch_north",
       "plc_pump_ramot",
       4
     ],
     [
-      "ot_switch",
+      "ot_switch_north",
       "plc_pump_nw",
       5
     ],
     [
-      "ot_switch",
+      "ot_switch_south",
       "plc_pump_sw",
       6
     ],
     [
-      "ot_switch",
+      "ot_switch_south",
       "plc_pump_se",
       7
     ],
     [
-      "ot_switch",
+      "ot_switch_south",
       "plc_treatment",
       4
     ],
     [
-      "ot_switch",
+      "ot_switch_south",
       "chlorine_sensor",
       5
     ]
@@ -515,6 +527,16 @@
       "water_quality",
       "chlorine_sensor",
       90
+    ],
+    [
+      "hmi",
+      "ot_switch_north",
+      1
+    ],
+    [
+      "hmi",
+      "ot_switch_south",
+      1
     ]
   ]
 }

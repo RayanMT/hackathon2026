@@ -50,27 +50,21 @@ export default function App() {
     fetchPresets().then(setFeedPresets).catch(() => setFeedPresets([]));
   }, []);
 
-  // Simulation playback clock
+  // Simulation playback clock (runs smoothly up to MAX_T = 300 min)
   useEffect(() => {
     if (!playing) return;
     const id = setInterval(() => {
-      setTime((t) => (t >= MAX_T ? (setPlaying(false), MAX_T) : t + 2));
-    }, 60);
+      setTime((t) => (t >= MAX_T ? (setPlaying(false), MAX_T) : t + 1));
+    }, 80);
     return () => clearInterval(id);
   }, [playing]);
 
-  // Live telemetry stream ticker (keeps running even while viewing Be'er Sheva Map or Digital Twin!)
+  // Live telemetry stream ticker (pure state update; hands off smoothly to post-attack tank clock at end!)
   useEffect(() => {
     if (!feedStreaming || !feedReport) return;
     const maxLines = feedReport.lines?.length || 0;
     const id = setInterval(() => {
-      setFeedCursor((c) => {
-        if (c >= maxLines) {
-          setFeedStreaming(false);
-          return maxLines;
-        }
-        return c + 1;
-      });
+      setFeedCursor((c) => (c >= maxLines ? maxLines : c + 1));
     }, feedSpeedMs);
     return () => clearInterval(id);
   }, [feedStreaming, feedReport, feedSpeedMs]);
@@ -94,11 +88,17 @@ export default function App() {
     return { feedAttackedSoFar: out, feedAttackTimesSoFar: times };
   }, [feedDetectionsSoFar]);
 
-  // Unified real timeline clock: Line 0 = T+0m, Line 1 = T+1m, ..., Line 100 = T+100m
+  // Unified real timeline clock: L0..L100 -> T+0m..T+100m, then continues smoothly T+100m -> T+300m for tank depletion!
   useEffect(() => {
     if (!feedReport) return;
-    setPlaying(false);
+    const maxLines = feedReport.lines?.length || 0;
     setTime(Math.min(MAX_T, feedCursor));
+    if (feedCursor >= maxLines && feedStreaming) {
+      setFeedStreaming(false);
+      setPlaying(true);
+    } else {
+      setPlaying(false);
+    }
   }, [feedCursor, feedReport]);
 
   // Whenever the live stream crosses a new attack line (or is scrubbed back), auto-sync the Twin & Map!

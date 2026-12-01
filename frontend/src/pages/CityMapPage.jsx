@@ -71,6 +71,8 @@ function pinCode(nid, hasTank) {
   if (nid === "power_substation") return "E";
   if (nid === "backup_generator") return "G";
   if (nid === "scada_server") return "SC";
+  if (nid === "ot_switch_north") return "ON";
+  if (nid === "ot_switch_south") return "OS";
   if (nid === "ot_switch") return "OT";
   if (nid === "hmi") return "HM";
   if (nid === "core_switch") return "SW";

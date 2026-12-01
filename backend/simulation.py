@@ -102,7 +102,7 @@ def combine(times, redundant):
 
 
 # ---------------------------------------------------------------- attack
-def simulate(graph, attacked, isolated=(), horizon=240, crews=2, attack_times=None):
+def simulate(graph, attacked, isolated=(), horizon=300, crews=2, attack_times=None):
     attacked, isolated = set(attacked), set(isolated)
     attack_times = attack_times or {}
     net, dep = build_graphs(graph)
