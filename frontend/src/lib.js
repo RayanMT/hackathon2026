@@ -1,0 +1,61 @@
+// Shared constants + API calls used by all pages
+
+export const TYPE = {
+  it:       { color: "#3b82f6", icon: "🖥️", name: "IT" },
+  ot:       { color: "#a855f7", icon: "⚙️", name: "OT" },
+  iot:      { color: "#14b8a6", icon: "📡", name: "Sensor" },
+  network:  { color: "#64748b", icon: "🔀", name: "Network" },
+  power:    { color: "#eab308", icon: "⚡", name: "Power" },
+  physical: { color: "#06b6d4", icon: "🛢️", name: "Physical" },
+  service:  { color: "#22c55e", icon: "🏙️", name: "Service" },
+};
+
+export const STATE = {
+  compromised: { color: "#ef4444", text: "HACKED" },
+  down:        { color: "#f97316", text: "DOWN" },
+  isolated:    { color: "#94a3b8", text: "ISOLATED" },
+};
+
+export const MAX_T = 240; // minutes shown on the timeline
+
+export async function fetchGraph() {
+  return (await fetch("/api/graph")).json();
+}
+
+export async function simulate(attacked, isolated, crews) {
+  const r = await fetch("/api/simulate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ attacked, isolated, crews }),
+  });
+  return r.json();
+}
+
+export async function ask(question, attacked, isolated, crews) {
+  const r = await fetch("/api/ask", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question, attacked, isolated, crews }),
+  });
+  if (!r.ok) throw new Error("AI endpoint not available");
+  return r.json();
+}
+
+// Is node `id` broken at minute `time` in this result?
+export function isBroken(result, id, time) {
+  const s = result?.status[id];
+  return !!s && s.state !== "ok" && s.down_at <= time;
+}
+
+// Weighted % of services down at minute `time`
+export function impactAt(graph, result, time) {
+  const services = graph.nodes.filter((n) => n.type === "service");
+  const total = services.reduce((a, s) => a + s.criticality, 0) || 1;
+  const lost = services.filter((s) => isBroken(result, s.id, time));
+  return { pct: Math.round((100 * lost.reduce((a, s) => a + s.criticality, 0)) / total), lost, services };
+}
+
+export function planEnd(result) {
+  const R = result?.restoration;
+  return R ? Math.max(R.time_to_100 || 0, ...R.plan.map((p) => p.end), 10) : 0;
+}

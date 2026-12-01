@@ -16,7 +16,8 @@ db.init_db()
 class SimRequest(BaseModel):
     attacked: list[str] = []
     isolated: list[str] = []
-    horizon: int = 120  # minutes
+    horizon: int = 240  # minutes
+    crews: int = 2      # repair teams available
 
 
 @app.get("/api/graph")
@@ -26,7 +27,33 @@ def get_graph():
 
 @app.post("/api/simulate")
 def run_simulation(req: SimRequest):
-    return simulate(db.load_graph(), req.attacked, req.isolated, req.horizon)
+    return simulate(db.load_graph(), req.attacked, req.isolated, req.horizon, req.crews)
+
+
+class AskRequest(SimRequest):
+    question: str
+
+
+@app.post("/api/ask")
+def ask(req: AskRequest):
+    """Simple rule-based answer so the chat works without an AI key.
+    AI teammate: replace this with an LLM call. Send it the question
+    plus `result` (status, events, restoration) as context."""
+    graph = db.load_graph()
+    labels = {n["id"]: n["label"] for n in graph["nodes"]}
+    if not req.attacked:
+        return {"answer": "There is no active attack scenario. Choose a component to attack on the Digital Twin page first."}
+    r = simulate(graph, req.attacked, req.isolated, req.horizon, req.crews)
+    lost = ", ".join(labels[s] for s in r["services_lost"]) or "none"
+    first = r["restoration"]["plan"][:3]
+    steps = "; ".join(f"{labels[p['node']]} (crew {p['crew']}, {p['start']}-{p['end']} min)" for p in first)
+    answer = (
+        f"If nothing is done, {r['impact_score']}% of services are affected. Lost: {lost}. "
+        f"With {req.crews} crews, 80% of services are back in {r['restoration']['time_to_80']} min "
+        f"and everything in {r['restoration']['time_to_100']} min. First steps: {steps}. "
+        f"Tip: use the What-If page to find the best component to isolate."
+    )
+    return {"answer": answer}
 
 
 @app.post("/api/reset")

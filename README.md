@@ -33,13 +33,20 @@ Open the link it prints (usually http://localhost:5173).
 
 Demo story: an attack on the Office PC → 100% impact. Isolate the SCADA Server → impact drops to 28% (water keeps running, only monitoring/billing lost).
 
+## Pages
+Overview · Digital Twin (map) · What-If (compare / find best isolation) · Recovery (crew plan) · Event Log · Assets · AI Assistant
+
 ## Files – who works where
-| File | What | Team |
-|---|---|---|
-| `backend/seed.json` | The infrastructure: components, network links, dependencies, delays | EE |
-| `backend/simulation.py` | Spread + impact + recovery algorithms | CS |
-| `backend/main.py`, `db.py` | API + SQLite | SE |
-| `frontend/src/App.jsx` | Map + side panel | SE |
+| File | What |
+|---|---|
+| `backend/seed.json` | The water system: components, network links, dependencies, delays |
+| `backend/simulation.py` | Attack spread, impact, repair/restore plan |
+| `backend/main.py` | API: `/api/graph`, `/api/simulate`, `/api/ask` (AI chat – replace the simple answer with an LLM) |
+| `backend/db.py` | SQLite storage |
+| `frontend/src/App.jsx` | Sidebar + shared scenario state |
+| `frontend/src/pages/*.jsx` | One file per page |
+| `frontend/src/components/` | Map (`TwinMap.jsx`) and charts (`Charts.jsx`) |
+| `frontend/src/lib.js` | Colors, icons, API calls |
 
 To change the infrastructure: edit `seed.json`, delete `backend/twin.db`, restart the backend.
 

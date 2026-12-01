@@ -1,147 +1,105 @@
 import { useEffect, useMemo, useState } from "react";
-import { ReactFlow, Background, Controls, MarkerType } from "@xyflow/react";
+import { fetchGraph, simulate, MAX_T, impactAt } from "./lib";
+import Overview from "./pages/Overview";
+import TwinPage from "./pages/TwinPage";
+import WhatIf from "./pages/WhatIf";
+import Recovery from "./pages/Recovery";
+import Events from "./pages/Events";
+import Assets from "./pages/Assets";
+import Assistant from "./pages/Assistant";
 
-// Base color per component type
-const TYPE_COLOR = {
-  it: "#3b82f6", ot: "#8b5cf6", iot: "#14b8a6", network: "#64748b", service: "#16a34a",
-};
-// Color per simulation state
-const STATE_COLOR = { compromised: "#dc2626", down: "#f97316", isolated: "#475569" };
+const PAGES = [
+  { id: "overview", icon: "📊", name: "Overview" },
+  { id: "twin",     icon: "🗺️", name: "Digital Twin" },
+  { id: "whatif",   icon: "🧪", name: "What-If" },
+  { id: "recovery", icon: "🛠️", name: "Recovery" },
+  { id: "events",   icon: "📋", name: "Event Log" },
+  { id: "assets",   icon: "🏗️", name: "Assets" },
+  { id: "ai",       icon: "🤖", name: "AI Assistant" },
+];
 
 export default function App() {
+  const [page, setPage] = useState("overview");
   const [graph, setGraph] = useState(null);
-  const [mode, setMode] = useState("attack"); // what a click does: attack / isolate
+
+  // the scenario is shared by all pages
+  const [mode, setMode] = useState("attack");
   const [attacked, setAttacked] = useState([]);
   const [isolated, setIsolated] = useState([]);
+  const [crews, setCrews] = useState(2);
   const [result, setResult] = useState(null);
-  const [time, setTime] = useState(120); // minute shown on the map
+  const [time, setTime] = useState(MAX_T);
+  const [playing, setPlaying] = useState(false);
 
+  useEffect(() => { fetchGraph().then(setGraph); }, []);
+
+  // play button: move the clock forward
   useEffect(() => {
-    fetch("/api/graph").then((r) => r.json()).then(setGraph);
-  }, []);
+    if (!playing) return;
+    const id = setInterval(() => {
+      setTime((t) => (t >= MAX_T ? (setPlaying(false), MAX_T) : t + 2));
+    }, 60);
+    return () => clearInterval(id);
+  }, [playing]);
 
-  const labels = useMemo(
-    () => Object.fromEntries((graph?.nodes ?? []).map((n) => [n.id, n.label])),
-    [graph]
-  );
+  const labels = useMemo(() => Object.fromEntries((graph?.nodes ?? []).map((n) => [n.id, n.label])), [graph]);
 
+  function changed() { setResult(null); setPlaying(false); setTime(MAX_T); }
   function toggle(list, setList, id) {
     setList(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
-    setResult(null);
+    changed();
   }
+  const onNodeClick = (_, node) =>
+    mode === "attack" ? toggle(attacked, setAttacked, node.id) : toggle(isolated, setIsolated, node.id);
 
-  function onNodeClick(_, node) {
-    if (mode === "attack") toggle(attacked, setAttacked, node.id);
-    else toggle(isolated, setIsolated, node.id);
+  async function run() {
+    setResult(await simulate(attacked, isolated, crews));
+    setTime(0);
+    setPlaying(true);
   }
+  function clear() { setAttacked([]); setIsolated([]); changed(); }
 
-  async function runSimulation() {
-    const r = await fetch("/api/simulate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ attacked, isolated }),
-    });
-    setResult(await r.json());
-    setTime(120);
-  }
+  if (!graph) return <div className="loading">Loading digital twin… (is the backend running?)</div>;
 
-  function clearAll() {
-    setAttacked([]); setIsolated([]); setResult(null);
-  }
+  const { pct } = impactAt(graph, result, time);
+  const alert = !result ? "normal" : pct >= 50 ? "critical" : pct > 0 ? "warning" : "normal";
+  const alertText = { normal: "SYSTEM NORMAL", warning: "DEGRADED", critical: "CRITICAL" }[alert];
 
-  // Build React Flow nodes/edges from the graph + simulation result
-  const nodes = useMemo(() => {
-    if (!graph) return [];
-    return graph.nodes.map((n) => {
-      const s = result?.status[n.id];
-      const active = s && s.state !== "ok" && s.down_at <= time;
-      let bg = TYPE_COLOR[n.type];
-      if (active) bg = STATE_COLOR[s.state];
-      const marked = attacked.includes(n.id) ? "🎯 " : isolated.includes(n.id) ? "⛔ " : "";
-      return {
-        id: n.id,
-        position: { x: n.x, y: n.y },
-        data: { label: marked + n.label },
-        style: {
-          background: bg, color: "white", border: "none", borderRadius: 8,
-          fontSize: 12, fontWeight: 600, width: 150,
-        },
-      };
-    });
-  }, [graph, result, time, attacked, isolated]);
-
-  const edges = useMemo(() => {
-    if (!graph) return [];
-    const net = graph.network_links.map((l, i) => ({
-      id: "n" + i, source: l.a, target: l.b,
-      style: { stroke: "#94a3b8", strokeDasharray: "4 4" },
-    }));
-    const dep = graph.dependencies.map((d, i) => ({
-      id: "d" + i, source: d.depends_on, target: d.node, label: d.minutes + "m",
-      markerEnd: { type: MarkerType.ArrowClosed }, style: { stroke: "#16a34a" },
-    }));
-    return [...net, ...dep];
-  }, [graph]);
-
-  const visibleEvents = result?.events.filter((e) => e.t <= time) ?? [];
+  const shared = {
+    graph, result, time, setTime, playing, setPlaying, attacked, isolated, mode, setMode,
+    crews, setCrews: (c) => { setCrews(c); changed(); }, onNodeClick, run, clear, labels, go: setPage,
+  };
 
   return (
-    <div className="layout">
-      <div className="map">
-        <ReactFlow nodes={nodes} edges={edges} onNodeClick={onNodeClick} fitView>
-          <Background />
-          <Controls />
-        </ReactFlow>
-      </div>
-
-      <aside className="panel">
-        <h2>Digital Twin – Water System</h2>
-
-        <div className="row">
-          <button className={mode === "attack" ? "on" : ""} onClick={() => setMode("attack")}>🎯 Attack mode</button>
-          <button className={mode === "isolate" ? "on" : ""} onClick={() => setMode("isolate")}>⛔ Isolate mode</button>
+    <div className="app">
+      <nav className="sidebar">
+        <div className="brand">
+          <span className="logo">💧</span>
+          <div>
+            <div className="brand-title">AquaTwin</div>
+            <div className="brand-sub">Cyber Resilience Twin</div>
+          </div>
         </div>
-        <p className="hint">Click nodes on the map to mark them, then run.</p>
-        <div className="row">
-          <button className="primary" onClick={runSimulation} disabled={!attacked.length}>Run simulation</button>
-          <button onClick={clearAll}>Clear</button>
+        {PAGES.map((p) => (
+          <button key={p.id} className={"nav" + (page === p.id ? " active" : "")} onClick={() => setPage(p.id)}>
+            <span>{p.icon}</span>{p.name}
+          </button>
+        ))}
+        <div className="sidebar-foot">
+          <span className={"status-pill " + alert}>● {alertText}</span>
+          <span className="clock">T + {time} min</span>
         </div>
+      </nav>
 
-        {result && (
-          <>
-            <label className="slider">
-              Time: <b>{time} min</b>
-              <input type="range" min="0" max="120" value={time} onChange={(e) => setTime(+e.target.value)} />
-            </label>
-
-            <div className="impact">
-              Impact score: <b>{result.impact_score}%</b>
-              <div>Services lost: {result.services_lost.map((s) => labels[s]).join(", ") || "none"}</div>
-            </div>
-
-            <h3>Timeline</h3>
-            <ul className="list">
-              {visibleEvents.map((e, i) => (
-                <li key={i}><b>{e.t}m</b> – {labels[e.node]}: {e.event}</li>
-              ))}
-            </ul>
-
-            <h3>Recommended recovery order</h3>
-            <ol className="list">
-              {result.recovery_order.map((r) => (
-                <li key={r.node}>{labels[r.node]} <span className="muted">(value {r.restores_value})</span></li>
-              ))}
-            </ol>
-          </>
-        )}
-
-        <div className="legend">
-          <span style={{ background: STATE_COLOR.compromised }}>compromised</span>
-          <span style={{ background: STATE_COLOR.down }}>down</span>
-          <span style={{ background: STATE_COLOR.isolated }}>isolated</span>
-          <span style={{ background: TYPE_COLOR.service }}>service OK</span>
-        </div>
-      </aside>
+      <main className="main">
+        {page === "overview" && <Overview {...shared} />}
+        {page === "twin" && <TwinPage {...shared} />}
+        {page === "whatif" && <WhatIf {...shared} />}
+        {page === "recovery" && <Recovery {...shared} />}
+        {page === "events" && <Events {...shared} />}
+        {page === "assets" && <Assets {...shared} />}
+        {page === "ai" && <Assistant {...shared} />}
+      </main>
     </div>
   );
 }

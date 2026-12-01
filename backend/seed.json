@@ -1,50 +1,69 @@
 {
   "nodes": [
-    {"id": "office_pc",       "label": "Office PC",          "type": "it",      "x": 0,   "y": 0},
-    {"id": "city_server",     "label": "City IT Server",     "type": "it",      "x": 200, "y": 0},
-    {"id": "billing",         "label": "Billing Server",     "type": "it",      "x": 400, "y": 0},
-    {"id": "core_switch",     "label": "Core Switch (IT)",   "type": "network", "x": 200, "y": 130},
-    {"id": "scada_server",    "label": "SCADA Server",       "type": "ot",      "x": 200, "y": 260},
-    {"id": "ot_switch",       "label": "OT Switch",          "type": "network", "x": 200, "y": 390},
-    {"id": "hmi",             "label": "HMI (Control Room)", "type": "ot",      "x": 450, "y": 300},
-    {"id": "plc_pump1",       "label": "PLC Pump North",     "type": "ot",      "x": 0,   "y": 520},
-    {"id": "plc_pump2",       "label": "PLC Pump South",     "type": "ot",      "x": 200, "y": 520},
-    {"id": "plc_treatment",   "label": "PLC Treatment",      "type": "ot",      "x": 400, "y": 520},
-    {"id": "chlorine_sensor", "label": "Chlorine Sensor",    "type": "iot",     "x": 600, "y": 520},
-    {"id": "water_north",     "label": "Water - North",      "type": "service", "x": -100, "y": 680, "criticality": 4},
-    {"id": "water_south",     "label": "Water - South",      "type": "service", "x": 100, "y": 680, "criticality": 4},
-    {"id": "hospital_water",  "label": "Hospital Water",     "type": "service", "x": 0,   "y": 820, "criticality": 5, "redundant": true},
-    {"id": "water_quality",   "label": "Water Quality",      "type": "service", "x": 500, "y": 680, "criticality": 5},
-    {"id": "remote_monitor",  "label": "Remote Monitoring",  "type": "service", "x": 650, "y": 300, "criticality": 3},
-    {"id": "billing_service", "label": "Bill Payments",      "type": "service", "x": 550, "y": -100, "criticality": 2},
-    {"id": "resident_app",    "label": "Resident App",       "type": "service", "x": 300, "y": -150, "criticality": 2}
+    {"id": "office_pc",        "label": "Office PC",            "type": "it",       "x": 0,    "y": 0},
+    {"id": "power_substation", "label": "Power Substation",     "type": "power",    "x": 700,  "y": 0},
+    {"id": "backup_generator", "label": "Backup Generator",     "type": "power",    "x": 1000, "y": 0},
+
+    {"id": "core_switch",      "label": "Core Switch (IT)",     "type": "network",  "x": 200,  "y": 120},
+    {"id": "hospital_power",   "label": "Hospital Power",       "type": "service",  "x": 850,  "y": 120, "criticality": 5, "redundant": true},
+
+    {"id": "city_server",      "label": "City IT Server",       "type": "it",       "x": 0,    "y": 240},
+    {"id": "billing",          "label": "Billing Server",       "type": "it",       "x": 200,  "y": 240},
+    {"id": "scada_server",     "label": "SCADA Server",         "type": "ot",       "x": 450,  "y": 240},
+
+    {"id": "resident_app",     "label": "Resident App",         "type": "service",  "x": 0,    "y": 360, "criticality": 2},
+    {"id": "billing_service",  "label": "Bill Payments",        "type": "service",  "x": 200,  "y": 360, "criticality": 2},
+    {"id": "ot_switch",        "label": "OT Switch",            "type": "network",  "x": 450,  "y": 360},
+
+    {"id": "plc_pump1",        "label": "PLC Pump North",       "type": "ot",       "x": 150,  "y": 480},
+    {"id": "plc_pump2",        "label": "PLC Pump South",       "type": "ot",       "x": 350,  "y": 480},
+    {"id": "plc_treatment",    "label": "PLC Treatment Plant",  "type": "ot",       "x": 600,  "y": 480},
+    {"id": "chlorine_sensor",  "label": "Chlorine Sensor",      "type": "iot",      "x": 800,  "y": 480},
+    {"id": "hmi",              "label": "HMI (Control Room)",   "type": "ot",       "x": 1000, "y": 480},
+
+    {"id": "water_tank",       "label": "Water Tank (2h)",      "type": "physical", "x": 450,  "y": 620, "redundant": true},
+    {"id": "water_quality",    "label": "Water Quality",        "type": "service",  "x": 700,  "y": 620, "criticality": 5},
+    {"id": "remote_monitor",   "label": "Remote Monitoring",    "type": "service",  "x": 1000, "y": 620, "criticality": 3},
+
+    {"id": "water_north",      "label": "Water - North",        "type": "service",  "x": 50,   "y": 760, "criticality": 4},
+    {"id": "water_south",      "label": "Water - South",        "type": "service",  "x": 250,  "y": 760, "criticality": 4},
+    {"id": "hospital_water",   "label": "Hospital Water",       "type": "service",  "x": 450,  "y": 760, "criticality": 5}
   ],
 
   "network_links": [
     ["office_pc", "core_switch", 2],
-    ["city_server", "core_switch", 2],
-    ["billing", "core_switch", 2],
+    ["core_switch", "city_server", 2],
+    ["core_switch", "billing", 2],
     ["core_switch", "scada_server", 6],
     ["scada_server", "ot_switch", 2],
-    ["hmi", "ot_switch", 1],
-    ["plc_pump1", "ot_switch", 3],
-    ["plc_pump2", "ot_switch", 3],
-    ["plc_treatment", "ot_switch", 3],
-    ["chlorine_sensor", "ot_switch", 3]
+    ["ot_switch", "plc_pump1", 3],
+    ["ot_switch", "plc_pump2", 3],
+    ["ot_switch", "plc_treatment", 3],
+    ["ot_switch", "chlorine_sensor", 3],
+    ["ot_switch", "hmi", 1]
   ],
 
   "dependencies": [
     ["city_server", "core_switch", 1],
     ["billing", "core_switch", 1],
-    ["billing_service", "billing", 2],
     ["resident_app", "city_server", 2],
     ["resident_app", "billing", 2],
+    ["billing_service", "billing", 2],
+
+    ["plc_pump1", "power_substation", 1],
+    ["plc_pump2", "power_substation", 1],
+    ["plc_treatment", "power_substation", 1],
+    ["hospital_power", "power_substation", 1],
+    ["hospital_power", "backup_generator", 1],
+
     ["hmi", "scada_server", 1],
     ["remote_monitor", "hmi", 1],
+
+    ["water_tank", "plc_pump1", 120],
+    ["water_tank", "plc_pump2", 120],
     ["water_north", "plc_pump1", 15],
     ["water_south", "plc_pump2", 15],
-    ["hospital_water", "plc_pump1", 20],
-    ["hospital_water", "plc_pump2", 20],
+    ["hospital_water", "water_tank", 5],
     ["water_quality", "plc_treatment", 30],
     ["water_quality", "chlorine_sensor", 30]
   ]
