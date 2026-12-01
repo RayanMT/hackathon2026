@@ -25,7 +25,7 @@ export default function Events({ result, labels, time, go }) {
           <thead><tr><th>Time</th><th>Component</th><th>What happened</th><th>State</th></tr></thead>
           <tbody>
             {result.events.map((e, i) => {
-              const st = result.status[e.node].state;
+              const st = e.state ?? result.status[e.node].state;
               return (
                 <tr key={i} className={e.t > time ? "future" : ""}>
                   <td className="mono">T + {e.t}m</td>

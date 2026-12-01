@@ -73,20 +73,23 @@ def simulate(graph, attacked, isolated=(), horizon=240, crews=2):
                 changed = True
 
     # 3) status + timeline
+        # 3) status + timeline
     status, events = {}, []
     for n in nodes:
         c, d = compromised_at[n], down_at[n]
         if n in isolated:
-            status[n] = {"state": "isolated", "down_at": 0}
-            events.append({"t": 0, "node": n, "event": "isolated (offline on purpose)"})
+            status[n] = {"state": "isolated", "down_at": 0, "compromised_at": None}
+            events.append({"t": 0, "node": n, "state": "isolated", "event": "isolated (offline on purpose)"})
         elif c <= horizon:
-            status[n] = {"state": "compromised", "down_at": c}
-            events.append({"t": c, "node": n, "event": "compromised by attacker"})
+            status[n] = {"state": "compromised", "down_at": d, "compromised_at": c}
+            if d < c:
+                events.append({"t": d, "node": n, "state": "down", "event": "down (lost a dependency)"})
+            events.append({"t": c, "node": n, "state": "compromised", "event": "compromised by attacker"})
         elif d <= horizon:
-            status[n] = {"state": "down", "down_at": d}
-            events.append({"t": d, "node": n, "event": "down (lost a dependency)"})
+            status[n] = {"state": "down", "down_at": d, "compromised_at": None}
+            events.append({"t": d, "node": n, "state": "down", "event": "down (lost a dependency)"})
         else:
-            status[n] = {"state": "ok", "down_at": None}
+            status[n] = {"state": "ok", "down_at": None, "compromised_at": None}
     events.sort(key=lambda e: e["t"])
 
     services = [n for n in nodes.values() if n["type"] == "service"]
