@@ -6,6 +6,7 @@ import CityMapPage from "./pages/CityMapPage";
 import FeedIngestPage from "./pages/FeedIngestPage";
 import WhatIf from "./pages/WhatIf";
 import Recovery from "./pages/Recovery";
+import Water from "./pages/Water";
 import Events from "./pages/Events";
 import Assets from "./pages/Assets";
 import Assistant from "./pages/Assistant";
@@ -17,6 +18,7 @@ const PAGES = [
   { id: "feed",     icon: "IN", name: "Data Feed" },
   { id: "whatif",   icon: "🧪", name: "What-If" },
   { id: "recovery", icon: "🛠️", name: "Recovery" },
+  { id: "water",    icon: "💧", name: "Water" },
   { id: "events",   icon: "📋", name: "Event Log" },
   { id: "assets",   icon: "🏗️", name: "Assets" },
   { id: "ai",       icon: "🤖", name: "AI Assistant" },
@@ -257,6 +259,7 @@ export default function App() {
         {page === "feed" && <FeedIngestPage {...shared} />}
         {page === "whatif" && <WhatIf {...shared} />}
         {page === "recovery" && <Recovery {...shared} />}
+        {page === "water" && <Water {...shared} />}
         {page === "events" && <Events {...shared} />}
         {page === "assets" && <Assets {...shared} />}
         {page === "ai" && <Assistant {...shared} />}

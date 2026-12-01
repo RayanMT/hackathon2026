@@ -1,0 +1,10 @@
+{
+  "title": "Power outage at the pump (SW)",
+  "site": "plc_pump_sw",
+  "fault_minute": 10,
+  "changes": {
+    "voltage": 0,
+    "current": 0,
+    "flow_m3h": 0
+  }
+}

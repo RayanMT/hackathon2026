@@ -21,6 +21,7 @@ MAX_CHLORINE_PPM = 3.0
 MIN_VOLTAGE_KV = 18.0
 BAD_STATUSES = {"COMPROMISED", "FORCED_STOP", "SIGNAL_LOST", "TAMPERED", "ANOMALY", "OFFLINE", "ATTACKED"}
 HIGH_SEVERITIES = {"HIGH", "CRITICAL"}
+TELEMETRY_KEYS = ("command", "voltage_v", "motor_amp", "flow_m3h", "pressure_bar", "tank_level_pct")
 
 
 class DataSourceAdapter(ABC):
@@ -148,6 +149,8 @@ def ingest_adapter(adapter: DataSourceAdapter, graph: dict) -> dict:
             "status": ev.get("status", "OK"),
             "msg": ev.get("msg", ""),
             "is_attack": is_hit,
+            # measurements for the electrical/water engine (water/feed_link.py)
+            "telemetry": {k: ev[k] for k in TELEMETRY_KEYS if k in ev},
         })
 
         if not is_hit:

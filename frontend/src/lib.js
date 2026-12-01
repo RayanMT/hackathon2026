@@ -76,6 +76,23 @@ export function stateAt(result, id, time) {
   return null;
 }
 
+// Water decisions page
+async function getJson(url, options) {
+  const r = await fetch(url, options);
+  if (!r.ok) throw new Error("Water endpoint not available");
+  return r.json();
+}
+export const fetchWaterScenarios = () => getJson("/api/water/scenarios");
+export const fetchWaterScenario = (name) => getJson("/api/water/scenario/" + name);
+const postJson = (url, body) => getJson(url, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+// send the result that is on the screen, so the Water page always agrees with the map
+export const fetchWaterFromMap = (result, crews) => postJson("/api/water/map", { status: result.status, crews });
+export const fetchWaterFeed = (lines) => postJson("/api/water/feed", { lines });
+
 // Is node `id` broken at minute `time` in this result?
 export function isBroken(result, id, time) {
   return stateAt(result, id, time) !== null;

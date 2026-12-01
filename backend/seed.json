@@ -113,7 +113,8 @@
         "level_pct": 80,
         "demand_m3h": 320,
         "ups_minutes": 0,
-        "startup_minutes": 5
+        "startup_minutes": 5,
+        "population": 27502
       }
     },
     {
@@ -132,7 +133,8 @@
         "level_pct": 80,
         "demand_m3h": 380,
         "ups_minutes": 0,
-        "startup_minutes": 5
+        "startup_minutes": 5,
+        "population": 32417
       }
     },
     {
@@ -146,7 +148,9 @@
         "voltage_v": 400,
         "flow_m3h": 480,
         "ups_minutes": 0,
-        "startup_minutes": 4
+        "startup_minutes": 4,
+        "population": 42413,
+        "demand_m3h": 484
       }
     },
     {
@@ -160,7 +164,9 @@
         "voltage_v": 400,
         "flow_m3h": 460,
         "ups_minutes": 0,
-        "startup_minutes": 4
+        "startup_minutes": 4,
+        "population": 41409,
+        "demand_m3h": 460
       }
     },
     {
@@ -179,7 +185,8 @@
         "level_pct": 80,
         "demand_m3h": 550,
         "ups_minutes": 0,
-        "startup_minutes": 6
+        "startup_minutes": 6,
+        "population": 49648
       }
     },
     {
@@ -193,7 +200,9 @@
         "voltage_v": 400,
         "flow_m3h": 210,
         "ups_minutes": 0,
-        "startup_minutes": 3
+        "startup_minutes": 3,
+        "population": 7769,
+        "demand_m3h": 89
       }
     },
     {

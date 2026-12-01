@@ -68,6 +68,13 @@ def tank_buffer_minutes(source_node: dict, target_node: dict, default_minutes: i
         if tank_min > 0:
             return tank_min
 
+    # 3) Soroka tank: time comes from its own level, not from the fixed 120 in seed.json.
+    #    Do not add has_tank to water_tank: rule 2 would count the same water twice.
+    if target_node.get("id") == "water_tank":
+        cap, level, demand = (target_ee.get(k) for k in ("capacity_m3", "level_pct", "demand_m3h"))
+        if cap and level and demand:
+            return max(1, round(float(cap) * float(level) / 100.0 / float(demand) * 60.0))
+
     return default_minutes
 
 
