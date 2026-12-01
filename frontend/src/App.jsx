@@ -7,10 +7,12 @@ import Recovery from "./pages/Recovery";
 import Events from "./pages/Events";
 import Assets from "./pages/Assets";
 import Assistant from "./pages/Assistant";
+import CityMapPage from "./pages/CityMapPage";
 
 const PAGES = [
   { id: "overview", icon: "📊", name: "Overview" },
   { id: "twin",     icon: "🗺️", name: "Digital Twin" },
+  { id: "citymap",  icon: "BS", name: "Be'er Sheva Map" },
   { id: "whatif",   icon: "🧪", name: "What-If" },
   { id: "recovery", icon: "🛠️", name: "Recovery" },
   { id: "events",   icon: "📋", name: "Event Log" },
@@ -94,6 +96,7 @@ export default function App() {
       <main className="main">
         {page === "overview" && <Overview {...shared} />}
         {page === "twin" && <TwinPage {...shared} />}
+        {page === "citymap" && <CityMapPage {...shared} />}
         {page === "whatif" && <WhatIf {...shared} />}
         {page === "recovery" && <Recovery {...shared} />}
         {page === "events" && <Events {...shared} />}

@@ -1,0 +1,730 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import geoData from "../data/beer_sheva_water_map.json";
+import satImg from "../data/beer_sheva_satellite.jpg";
+import { MAX_T, STATE, TYPE, stateAt } from "../lib";
+import "./citymap.css";
+
+const SAT = geoData.metadata.satellite;
+const W = SAT.width;
+const H = SAT.height;
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 6;
+
+// Quick-zoom presets (lon, lat, zoom)
+const FOCUS_PRESETS = [
+  { id: "city", label: "Full City", lon: null, lat: null, zoom: 1 },
+  { id: "hub", label: "IT / OT Hub", lon: 34.7970, lat: 31.2485, zoom: 3.2 },
+  { id: "soroka", label: "Soroka", lon: 34.8015, lat: 31.2585, zoom: 3.6 },
+  { id: "ramot", label: "Ramot", lon: 34.8065, lat: 31.2785, zoom: 2.7 },
+  { id: "nw", label: "Ashan / Kalaniyot", lon: 34.7635, lat: 31.2660, zoom: 2.7 },
+  { id: "dv", label: "Dalet / Vav", lon: 34.7855, lat: 31.2660, zoom: 2.8 },
+  { id: "sw", label: "Neve Ze'ev / Old City", lon: 34.7745, lat: 31.2395, zoom: 2.6 },
+  { id: "se", label: "Neve Noy / Treatment", lon: 34.8020, lat: 31.2335, zoom: 2.6 },
+];
+
+const EXTRA_SERVICES = ["hospital_power", "remote_monitor", "resident_app", "billing_service"];
+
+// Exact Web Mercator (EPSG:3857) projection aligned pixel-for-pixel with beer_sheva_satellite.jpg
+function projectMercator([lon, lat]) {
+  const n = 2 ** SAT.zoom;
+  const wx = ((lon + 180) / 360) * n * 256;
+  const latRad = (lat * Math.PI) / 180;
+  const wy = ((1 - Math.asinh(Math.tan(latRad)) / Math.PI) / 2) * n * 256;
+  return [wx - SAT.world_px_left, wy - SAT.world_px_top];
+}
+
+function geometryToPath(geometry) {
+  const ringToD = (ring) =>
+    ring
+      .map((pt, i) => {
+        const [x, y] = projectMercator(pt);
+        return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(" ") + " Z";
+
+  if (geometry.type === "Polygon") return geometry.coordinates.map(ringToD).join(" ");
+  if (geometry.type === "MultiPolygon") {
+    return geometry.coordinates.map((poly) => poly.map(ringToD).join(" ")).join(" ");
+  }
+  return "";
+}
+
+function clampView(vx, vy, vw, vh) {
+  const cw = Math.max(W / MAX_ZOOM, Math.min(W / MIN_ZOOM, vw));
+  const ch = (cw / W) * H;
+  const maxVx = Math.max(0, W - cw);
+  const maxVy = Math.max(0, H - ch);
+  return {
+    vx: Math.max(0, Math.min(maxVx, vx)),
+    vy: Math.max(0, Math.min(maxVy, vy)),
+    vw: cw,
+    vh: ch,
+  };
+}
+
+function pinCode(nid) {
+  if (nid === "hospital_water") return "H";
+  if (nid.startsWith("plc_pump")) return "P";
+  if (nid === "water_tank") return "T";
+  if (nid === "plc_treatment") return "TR";
+  if (nid === "chlorine_sensor") return "Cl";
+  if (nid === "power_substation") return "E";
+  if (nid === "backup_generator") return "G";
+  if (nid === "scada_server") return "SC";
+  if (nid === "ot_switch") return "OT";
+  if (nid === "hmi") return "HM";
+  if (nid === "core_switch") return "SW";
+  if (nid === "city_server") return "SV";
+  if (nid === "billing") return "BL";
+  return "PC";
+}
+
+function zoneStatusAt(props, result, time) {
+  if (!result) return { code: "ok", label: "Normal", detail: "Water supply & quality normal" };
+
+  const svcId = props.water_service_id;
+  const waterSt = stateAt(result, svcId, time);
+  const qualSt = stateAt(result, props.quality_service_id, time);
+  const waterMeta = result.status?.[svcId];
+  const qualMeta = result.status?.[props.quality_service_id];
+
+  if (waterSt) {
+    return {
+      code: "outage",
+      label: props.zone === "hospital" ? "HOSPITAL WATER OUTAGE" : "NO WATER PRESSURE",
+      detail: `${svcId} down since T+${waterMeta?.down_at ?? time}m`,
+    };
+  }
+  if (qualSt) {
+    return {
+      code: "quality",
+      label: "WATER QUALITY ALERT",
+      detail: `Treatment / chlorination offline since T+${qualMeta?.down_at ?? time}m`,
+    };
+  }
+
+  const pumpsBroken = props.redundant_water
+    ? props.pump_nodes.every((pid) => stateAt(result, pid, time) !== null)
+    : props.pump_nodes.some((pid) => stateAt(result, pid, time) !== null);
+  const treatmentBroken = props.treatment_nodes.some((tid) => stateAt(result, tid, time) !== null);
+
+  if (waterMeta && waterMeta.state !== "ok" && waterMeta.down_at > time && pumpsBroken) {
+    const minsLeft = waterMeta.down_at - time;
+    return {
+      code: "warning",
+      label: props.zone === "hospital" ? `TANK DRAINING (${minsLeft}m)` : `FAILING IN ${minsLeft}m`,
+      detail: `Local pump offline — loses water at T+${waterMeta.down_at}m`,
+    };
+  }
+  if (qualMeta && qualMeta.state !== "ok" && qualMeta.down_at > time && treatmentBroken) {
+    const minsLeft = qualMeta.down_at - time;
+    return {
+      code: "warning",
+      label: `QUALITY AT RISK (${minsLeft}m)`,
+      detail: `Treatment offline — water quality degrades at T+${qualMeta.down_at}m`,
+    };
+  }
+  return { code: "ok", label: "Normal", detail: "Water supply & quality normal" };
+}
+
+export default function CityMapPage(props) {
+  const {
+    graph, result, time, setTime, playing, setPlaying,
+    attacked, isolated, mode, setMode,
+    onNodeClick, run, clear, labels,
+  } = props;
+
+  const [hoveredId, setHoveredId] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
+  const [satDark, setSatDark] = useState(true);
+  const [showLinks, setShowLinks] = useState(true);
+  const [showHydrants, setShowHydrants] = useState(true);
+  const [showLabels, setShowLabels] = useState(true);
+
+  // Interactive SVG camera (pan & zoom)
+  const [view, setView] = useState({ vx: 0, vy: 0, vw: W, vh: H });
+  const svgRef = useRef(null);
+  const dragRef = useRef(null);
+  const didDragRef = useRef(false);
+
+  const zoomLevel = W / view.vw;
+  const uiScale = Math.max(0.32, Math.min(1.0, 1.25 / Math.pow(zoomLevel, 0.72)));
+
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const onWheel = (e) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const relX = (e.clientX - rect.left) / rect.width;
+      const relY = (e.clientY - rect.top) / rect.height;
+      const factor = e.deltaY > 0 ? 1.18 : 1 / 1.18;
+
+      setView((v) => {
+        const nextW = v.vw * factor;
+        const clamped = clampView(v.vx, v.vy, nextW, (nextW / W) * H);
+        const anchorX = v.vx + relX * v.vw;
+        const anchorY = v.vy + relY * v.vh;
+        return clampView(
+          anchorX - relX * clamped.vw,
+          anchorY - relY * clamped.vh,
+          clamped.vw,
+          clamped.vh
+        );
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  function zoomBy(factor) {
+    setView((v) => {
+      const cx = v.vx + v.vw / 2;
+      const cy = v.vy + v.vh / 2;
+      const nextW = v.vw * factor;
+      const clamped = clampView(0, 0, nextW, (nextW / W) * H);
+      return clampView(cx - clamped.vw / 2, cy - clamped.vh / 2, clamped.vw, clamped.vh);
+    });
+  }
+
+  function focusOn(lon, lat, zoom) {
+    if (lon == null || zoom <= 1) {
+      setView({ vx: 0, vy: 0, vw: W, vh: H });
+      return;
+    }
+    const [px, py] = projectMercator([lon, lat]);
+    const nw = W / zoom;
+    const nh = H / zoom;
+    setView(clampView(px - nw / 2, py - nh / 2, nw, nh));
+  }
+
+  function onPointerDown(e) {
+    if (e.button !== 0) return;
+    didDragRef.current = false;
+    dragRef.current = { x: e.clientX, y: e.clientY, vx: view.vx, vy: view.vy, vw: view.vw, vh: view.vh };
+  }
+
+  function onPointerMove(e) {
+    const d = dragRef.current;
+    const el = svgRef.current;
+    if (!d || !el) return;
+    const dxPx = e.clientX - d.x;
+    const dyPx = e.clientY - d.y;
+    if (Math.hypot(dxPx, dyPx) > 4) didDragRef.current = true;
+    if (!didDragRef.current) return;
+    const rect = el.getBoundingClientRect();
+    const dxWorld = (dxPx / rect.width) * d.vw;
+    const dyWorld = (dyPx / rect.height) * d.vh;
+    setView(clampView(d.vx - dxWorld, d.vy - dyWorld, d.vw, d.vh));
+  }
+
+  function onPointerUp() {
+    dragRef.current = null;
+  }
+
+  const { zones, facilities, facById, nhoodLabels, streetDots } = useMemo(() => {
+    const zList = [];
+    const fList = [];
+    const byNh = {};
+
+    for (const feat of geoData.features) {
+      if (feat.properties.feature_kind === "neighborhood_zone") {
+        const [cx, cy] = projectMercator(feat.properties.centroid);
+        zList.push({
+          id: feat.id,
+          props: feat.properties,
+          d: geometryToPath(feat.geometry),
+          cx,
+          cy,
+        });
+
+        const key = feat.properties.neighborhood_he;
+        if (!byNh[key]) byNh[key] = { name: key, sx: 0, sy: 0, w: 0, pop: 0, zone: feat.properties.zone };
+        const weight = Math.max(feat.properties.population, 400);
+        byNh[key].sx += cx * weight;
+        byNh[key].sy += cy * weight;
+        byNh[key].w += weight;
+        byNh[key].pop += feat.properties.population;
+      } else if (feat.properties.feature_kind === "facility") {
+        const [x, y] = projectMercator(feat.geometry.coordinates);
+        fList.push({ id: feat.id, props: feat.properties, x, y });
+      }
+    }
+
+    const facLookup = Object.fromEntries(fList.map((f) => [f.props.node_id, f]));
+
+    for (const z of zList) {
+      const pump = facLookup[z.props.pump_nodes[0]];
+      const dist = pump ? Math.hypot(z.cx - pump.x, z.cy - pump.y) : 350;
+      z.impactOpacity = Math.max(0.20, Math.min(0.42, 0.44 - (dist / 620) * 0.22));
+    }
+
+    const labelsList = Object.values(byNh).map((n) => ({
+      name: n.name,
+      x: n.sx / n.w,
+      y: n.sy / n.w,
+      pop: n.pop,
+      zone: n.zone,
+    }));
+
+    const dots = (geoData.grid_points || []).map((gp) => {
+      const [x, y] = projectMercator([gp.lon, gp.lat]);
+      return { ...gp, x, y };
+    });
+
+    return {
+      zones: zList,
+      facilities: fList,
+      facById: facLookup,
+      nhoodLabels: labelsList,
+      streetDots: dots,
+    };
+  }, []);
+
+  // Build ALL map links dynamically from the live backend `graph` (100% synced with Digital Twin!)
+  const mapLinks = useMemo(() => {
+    if (!graph) return [];
+    const out = [];
+    // 1. Every cyber network link between pinned nodes
+    for (const l of graph.network_links) {
+      if (facById[l.a] && facById[l.b]) {
+        out.push({ from: l.a, to: l.b, kind: "cyber", sourceType: "network" });
+      }
+    }
+    // 2. Every operational dependency between pinned nodes (map hospital_power -> hospital_water pin at Soroka)
+    const resolvePin = (id) => (id === "hospital_power" ? "hospital_water" : id);
+    for (const d of graph.dependencies) {
+      const fromId = resolvePin(d.depends_on);
+      const toId = resolvePin(d.node);
+      if (fromId !== toId && facById[fromId] && facById[toId]) {
+        const srcType = facById[fromId].props.type;
+        const kind = srcType === "power" ? "power" : (toId === "water_tank" || fromId === "water_tank") ? "water" : "dep";
+        out.push({ from: fromId, to: toId, depSource: d.depends_on, kind, sourceType: "dependency" });
+      }
+    }
+    return out;
+  }, [graph, facById]);
+
+  const stats = useMemo(() => {
+    let totalPop = 0;
+    let noWaterPop = 0;
+    let qualityPop = 0;
+    let atRiskPop = 0;
+    let elderlyAffected = 0;
+    let childrenAffected = 0;
+    let hydrantsDown = 0;
+    let totalHydrants = 0;
+    let clinicsAffected = 0;
+    let totalClinics = 0;
+    let sorokaStatus = { code: "ok", label: "NORMAL" };
+
+    const affectedNhoods = new Map();
+
+    for (const z of zones) {
+      const p = z.props;
+      const st = zoneStatusAt(p, result, time);
+      totalPop += p.population;
+      totalHydrants += p.fire_hydrants;
+      totalClinics += p.health_clinics;
+
+      if (p.zone === "hospital") sorokaStatus = st;
+      if (stateAt(result, p.quality_service_id, time)) qualityPop += p.population;
+
+      if (st.code === "outage") {
+        noWaterPop += p.population;
+        elderlyAffected += p.elderly_65_plus;
+        childrenAffected += p.children_0_17;
+        hydrantsDown += p.fire_hydrants;
+        clinicsAffected += p.health_clinics;
+        affectedNhoods.set(p.neighborhood_he, (affectedNhoods.get(p.neighborhood_he) || 0) + p.population);
+      } else if (st.code === "quality") {
+        clinicsAffected += p.health_clinics;
+      } else if (st.code === "warning") {
+        atRiskPop += p.population;
+      }
+    }
+
+    const affectedPct = totalPop ? Math.round((100 * noWaterPop) / totalPop) : 0;
+    const topAffected = [...affectedNhoods.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+
+    return {
+      totalPop, noWaterPop, qualityPop, atRiskPop, affectedPct,
+      elderlyAffected, childrenAffected, hydrantsDown, totalHydrants,
+      clinicsAffected, totalClinics, sorokaStatus, topAffected,
+    };
+  }, [zones, result, time]);
+
+  const activeZone = zones.find((z) => z.id === (hoveredId || selectedId)) || null;
+  const activeZoneStatus = activeZone ? zoneStatusAt(activeZone.props, result, time) : null;
+
+  return (
+    <div className="twin-layout">
+      <div className="map geo-wrap">
+        <div className="geo-topbar">
+          <div>
+            <strong>Be&apos;er Sheva HD Satellite Twin</strong>
+            <span className="muted" style={{ marginLeft: 10 }}>
+              {facilities.length} synced graph nodes · 6 water zones · {stats.totalPop.toLocaleString()} residents · Zoom {zoomLevel.toFixed(1)}x
+            </span>
+          </div>
+          <div className="row wrap">
+            <label className="geo-toggle">
+              <input type="checkbox" checked={satDark} onChange={(e) => setSatDark(e.target.checked)} />
+              Tactical dark
+            </label>
+            <label className="geo-toggle">
+              <input type="checkbox" checked={showHydrants} onChange={(e) => setShowHydrants(e.target.checked)} />
+              Street grid
+            </label>
+            <label className="geo-toggle">
+              <input type="checkbox" checked={showLinks} onChange={(e) => setShowLinks(e.target.checked)} />
+              Graph links
+            </label>
+            <label className="geo-toggle">
+              <input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} />
+              Labels
+            </label>
+          </div>
+        </div>
+
+        <div className="geo-canvas">
+          <div className="geo-focus-bar">
+            {FOCUS_PRESETS.map((p) => (
+              <button key={p.id} className="geo-focus-btn" onClick={() => focusOn(p.lon, p.lat, p.zoom)}>
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="geo-zoom-ctrl">
+            <button title="Zoom in" onClick={() => zoomBy(1 / 1.35)}>+</button>
+            <button title="Zoom out" onClick={() => zoomBy(1.35)}>−</button>
+            <button title="Reset view" onClick={() => focusOn(null, null, 1)}>1:1</button>
+          </div>
+
+          <svg
+            ref={svgRef}
+            viewBox={`${view.vx} ${view.vy} ${view.vw} ${view.vh}`}
+            className={"geo-svg" + (zoomLevel > 1.02 ? " grabbable" : "")}
+            role="img"
+            aria-label="Be'er Sheva HD Satellite Water Map"
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerLeave={onPointerUp}
+          >
+            <defs>
+              <radialGradient id="impact-glow-red" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#ef4444" stopOpacity="0.48" />
+                <stop offset="55%" stopColor="#ef4444" stopOpacity="0.14" />
+                <stop offset="100%" stopColor="#ef4444" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id="impact-glow-orange" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#f97316" stopOpacity="0.42" />
+                <stop offset="100%" stopColor="#f97316" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+
+            {/* 0. Offline Zoom-15 HD Satellite Photo */}
+            <image
+              href={satImg}
+              x="0"
+              y="0"
+              width={W}
+              height={H}
+              preserveAspectRatio="none"
+              className={satDark ? "geo-sat-img tactical" : "geo-sat-img natural"}
+            />
+
+            {/* 1. Built-Up Neighborhood Polygons */}
+            {zones.map((z) => {
+              const st = zoneStatusAt(z.props, result, time);
+              const isSelected = z.id === selectedId;
+              const isHovered = z.id === hoveredId;
+              const dynOpacity =
+                st.code === "outage" ? z.impactOpacity
+                : st.code === "warning" ? z.impactOpacity * 0.85
+                : st.code === "quality" ? 0.22
+                : undefined;
+
+              return (
+                <path
+                  key={z.id}
+                  d={z.d}
+                  style={{
+                    ...(dynOpacity !== undefined ? { fillOpacity: dynOpacity } : {}),
+                    strokeWidth: (isSelected ? 4 : isHovered ? 3.2 : st.code !== "ok" ? 2.6 : 1.5) * uiScale,
+                  }}
+                  className={
+                    `geo-poly zone-${z.props.zone} status-${st.code}` +
+                    (isSelected ? " selected" : "") +
+                    (isHovered ? " hovered" : "")
+                  }
+                  onMouseEnter={() => setHoveredId(z.id)}
+                  onMouseLeave={() => setHoveredId(null)}
+                  onClick={() => {
+                    if (didDragRef.current) return;
+                    setSelectedId(z.id === selectedId ? null : z.id);
+                  }}
+                  onDoubleClick={() => focusOn(z.props.centroid[0], z.props.centroid[1], 3.2)}
+                />
+              );
+            })}
+
+            {/* 2. Real Street-Level Water Grid Points */}
+            {showHydrants && result && streetDots.map((pt, i) => {
+              const wDown = stateAt(result, pt.svc, time) !== null;
+              const qDown = stateAt(result, "water_quality", time) !== null;
+              if (!wDown && !qDown) return null;
+              return (
+                <circle
+                  key={i}
+                  cx={pt.x}
+                  cy={pt.y}
+                  r={(wDown ? 4.4 : 3.2) * uiScale}
+                  className={wDown ? "geo-dot-outage" : "geo-dot-quality"}
+                />
+              );
+            })}
+
+            {/* 3. Localized Radial Halo on Attacked / Down Facilities */}
+            {facilities.map((f) => {
+              const nid = f.props.node_id;
+              const st = stateAt(result, nid, time);
+              if (st !== "compromised" && st !== "down") return null;
+              const r = nid.startsWith("plc_pump") ? 135 : nid === "power_substation" ? 125 : 85;
+              return (
+                <circle
+                  key={`halo_${f.id}`}
+                  cx={f.x}
+                  cy={f.y}
+                  r={r}
+                  fill={st === "compromised" ? "url(#impact-glow-red)" : "url(#impact-glow-orange)"}
+                  style={{ pointerEvents: "none" }}
+                />
+              );
+            })}
+
+            {/* 4. Live Graph Links (100% synced from backend graph.network_links + graph.dependencies) */}
+            {showLinks && mapLinks.map((l, idx) => {
+              const a = facById[l.from];
+              const b = facById[l.to];
+              if (!a || !b) return null;
+              const stA = stateAt(result, l.depSource || l.from, time);
+              const stB = stateAt(result, l.to, time);
+              const hotCyber = l.sourceType === "network" && stA === "compromised" && stB === "compromised";
+              const brokenDep = l.sourceType === "dependency" && stA !== null;
+              return (
+                <line
+                  key={idx}
+                  x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                  style={{ strokeWidth: (hotCyber ? 4.8 : brokenDep ? 4.0 : 2.3) * uiScale }}
+                  className={
+                    `geo-link kind-${l.kind}` +
+                    (hotCyber ? " hot" : "") +
+                    (brokenDep ? " broken" : "")
+                  }
+                />
+              );
+            })}
+
+            {/* 5. Neighborhood Labels */}
+            {showLabels && nhoodLabels.map((lbl) => (
+              <text
+                key={lbl.name}
+                x={lbl.x}
+                y={lbl.y}
+                style={{ fontSize: (lbl.zone === "hospital" ? 21 : 19) * uiScale, strokeWidth: 6 * uiScale }}
+                className={"geo-nh-label" + (lbl.zone === "hospital" ? " hospital" : "")}
+                textAnchor="middle"
+              >
+                {lbl.name}
+              </text>
+            ))}
+
+            {/* 6. All 19 Interactive Infrastructure Pins (100% synced with Digital Twin) */}
+            {facilities.map((f) => {
+              const nid = f.props.node_id;
+              const st = stateAt(result, nid, time);
+              const isAttacked = attacked.includes(nid);
+              const isIsolated = isolated.includes(nid);
+              const baseColor = TYPE[f.props.type]?.color || "#38bdf8";
+              const fill = st ? STATE[st].color : baseColor;
+
+              return (
+                <g
+                  key={f.id}
+                  transform={`translate(${f.x}, ${f.y}) scale(${uiScale})`}
+                  className={"geo-pin" + (st === "compromised" ? " hacked" : "")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (didDragRef.current) return;
+                    onNodeClick(null, { id: nid });
+                  }}
+                >
+                  <title>{`${f.props.label_he} — ${f.props.role} (Click to ${mode})`}</title>
+                  {(st === "compromised" || isAttacked) && (
+                    <circle r="29" className="geo-pin-pulse" fill="none" stroke="#ef4444" strokeWidth="3.6" />
+                  )}
+                  <circle
+                    r="16"
+                    fill={fill}
+                    stroke={isAttacked ? "#fecaca" : isIsolated ? "#cbd5e1" : "#ffffff"}
+                    strokeWidth={isAttacked || isIsolated ? 4.2 : 2.8}
+                    strokeDasharray={isIsolated ? "6 3" : undefined}
+                  />
+                  <text y="5" textAnchor="middle" className="geo-pin-code">{pinCode(nid)}</text>
+                  <rect x="-98" y="20" width="196" height="25" rx="6" fill="#070d1a" fillOpacity="0.9" stroke="#334155" strokeWidth="1.4" />
+                  <text y="37" textAnchor="middle" className="geo-pin-label">
+                    {labels[nid] || f.props.label_en}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+
+        <div className="legend">
+          <span><i style={{ background: "#38bdf8" }} />Normal</span>
+          <span><i style={{ background: "#f97316" }} />Pressure dropping / tank draining</span>
+          <span><i style={{ background: "#eab308" }} />Water quality alert</span>
+          <span><i style={{ background: "#ef4444" }} />Water outage</span>
+          <span className="legend-sep" />
+          <span className="muted">All 19 graph infrastructure nodes clickable · Scroll to zoom · Drag to pan</span>
+        </div>
+      </div>
+
+      {/* Right Command Side Panel */}
+      <aside className="side">
+        <section className="card">
+          <h3>Map Scenario Controls</h3>
+          <div className="seg">
+            <button className={mode === "attack" ? "on attack" : ""} onClick={() => setMode("attack")}>Attack</button>
+            <button className={mode === "isolate" ? "on isolate" : ""} onClick={() => setMode("isolate")}>Isolate</button>
+          </div>
+          <p className="hint">Click any node on the map (including SCADA, OT Switch, Core Switch, or local PLCs) and press Run.</p>
+          <div className="chips">
+            {attacked.map((id) => <span key={id} className="chip red">ATK: {labels[id] || id}</span>)}
+            {isolated.map((id) => <span key={id} className="chip gray">ISO: {labels[id] || id}</span>)}
+          </div>
+          <div className="row between">
+            <button className="ghost" onClick={clear}>Clear</button>
+            <button className="primary" onClick={run} disabled={!attacked.length}>Run Simulation</button>
+          </div>
+        </section>
+
+        {result && (
+          <section className="card">
+            <div className="row between">
+              <h3>Timeline (T + {time}m)</h3>
+              <button className="ghost small" onClick={() => { if (time >= MAX_T) setTime(0); setPlaying(!playing); }}>
+                {playing ? "Pause" : "Play"}
+              </button>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max={MAX_T}
+              value={time}
+              onChange={(e) => { setPlaying(false); setTime(+e.target.value); }}
+            />
+          </section>
+        )}
+
+        <div className="kpis">
+          <div className="kpi">
+            <span>Without Water</span>
+            <b className={stats.noWaterPop > 0 ? "red" : stats.atRiskPop > 0 ? "orange" : "green"}>
+              {stats.noWaterPop.toLocaleString()}
+              <small>({stats.affectedPct}%)</small>
+            </b>
+          </div>
+          <div className="kpi">
+            <span>Elderly 65+ Hit</span>
+            <b className={stats.elderlyAffected > 0 ? "red" : "green"}>
+              {stats.elderlyAffected.toLocaleString()}
+            </b>
+          </div>
+          <div className="kpi">
+            <span>Hydrants Dry</span>
+            <b className={stats.hydrantsDown > 0 ? "orange" : "green"}>
+              {stats.hydrantsDown.toLocaleString()}
+              <small>/{stats.totalHydrants.toLocaleString()}</small>
+            </b>
+          </div>
+          <div className="kpi">
+            <span>Clinics Hit</span>
+            <b className={stats.clinicsAffected > 0 ? "orange" : "green"}>
+              {stats.clinicsAffected}
+              <small>/{stats.totalClinics}</small>
+            </b>
+          </div>
+        </div>
+
+        {/* Critical City & Municipal IT/Control Services (completes 100% parity with all 30 graph nodes) */}
+        <section className={"card " + (stats.sorokaStatus.code === "outage" ? "geo-alert-red" : stats.sorokaStatus.code === "warning" || stats.qualityPop > 0 ? "warn" : "")}>
+          <h3>City &amp; Control Services</h3>
+          <div className="warn-row">
+            <span>Soroka Water</span>
+            <b>{stats.sorokaStatus.label}</b>
+          </div>
+          <div className="warn-row">
+            <span>Water Quality</span>
+            <b>{stats.qualityPop > 0 ? `${stats.qualityPop.toLocaleString()} alert` : "OK"}</b>
+          </div>
+          {EXTRA_SERVICES.map((sid) => {
+            const st = stateAt(result, sid, time);
+            return (
+              <div key={sid} className="warn-row">
+                <span>{labels[sid] || sid}</span>
+                <b style={{ color: st ? STATE[st].color : "var(--green)" }}>{st ? STATE[st].text : "OK"}</b>
+              </div>
+            );
+          })}
+        </section>
+
+        <section className="card">
+          <h3>Area Inspector</h3>
+          {activeZone ? (
+            <div className="geo-inspector">
+              <div className="row between">
+                <strong>{activeZone.props.neighborhood_he}</strong>
+                <span className={`badge geo-st-${activeZoneStatus.code}`}>{activeZoneStatus.label}</span>
+              </div>
+              <div className="muted">{activeZone.props.neighborhood_en} · CBS Area #{activeZone.props.stat_area}</div>
+              <div className="geo-metrics">
+                <div><span>Residents</span><b>{activeZone.props.population.toLocaleString()}</b></div>
+                <div><span>Children 0-17</span><b>{activeZone.props.children_0_17.toLocaleString()}</b></div>
+                <div><span>Elderly 65+</span><b>{activeZone.props.elderly_65_plus.toLocaleString()}</b></div>
+                <div><span>Fire Hydrants</span><b>{activeZone.props.fire_hydrants}</b></div>
+              </div>
+              <div className="hint" style={{ marginTop: 8 }}>
+                Fed by: <b>{activeZone.props.pump_nodes.map((id) => labels[id] || id).join(" + ")}</b>
+                {activeZone.props.redundant_water ? " (via 2h Water Tank)" : ""}
+              </div>
+              <div className="hint">{activeZoneStatus.detail}</div>
+            </div>
+          ) : (
+            <p className="muted" style={{ margin: 0 }}>
+              Hover, click, or double-click any Be&apos;er Sheva neighborhood to zoom in and inspect residents, hydrants, and its local pumping station.
+            </p>
+          )}
+        </section>
+
+        {stats.topAffected.length > 0 && (
+          <section className="card">
+            <h3>Most Affected Neighborhoods</h3>
+            <ul className="plan">
+              {stats.topAffected.map(([name, pop]) => (
+                <li key={name} className="between">
+                  <span>{name}</span>
+                  <b className="red">{pop.toLocaleString()} residents</b>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </aside>
+    </div>
+  );
+}

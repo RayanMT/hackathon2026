@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { ReactFlow, Background, Controls, MarkerType, Handle, Position } from "@xyflow/react";
-import { TYPE, STATE, isBroken } from "../lib";
+import { TYPE, STATE, isBroken, stateAt } from "../lib";
 
 function TwinNode({ data }) {
   const t = TYPE[data.type];
@@ -28,13 +28,13 @@ export default function TwinMap({ graph, result, time, attacked = [], isolated =
     data: {
       label: n.label,
       type: n.type,
-      state: isBroken(result, n.id, time) ? result.status[n.id].state : null,
+            state: stateAt(result, n.id, time),
       marked: attacked.includes(n.id) ? "🎯" : isolated.includes(n.id) ? "⛔" : null,
     },
   })), [graph, result, time, attacked, isolated]);
 
   const edges = useMemo(() => {
-    const hacked = (id) => isBroken(result, id, time) && result.status[id].state === "compromised";
+    const hacked = (id) => stateAt(result, id, time) === "compromised";
     const net = graph.network_links.map((l, i) => {
       const hot = hacked(l.a) && hacked(l.b);
       return {

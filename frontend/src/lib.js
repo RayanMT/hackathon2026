@@ -41,10 +41,19 @@ export async function ask(question, attacked, isolated, crews) {
   return r.json();
 }
 
+// Visual state of node `id` at minute `time`: "isolated" | "compromised" | "down" | null
+export function stateAt(result, id, time) {
+  const s = result?.status[id];
+  if (!s || s.state === "ok") return null;
+  if (s.state === "isolated") return "isolated";
+  if (s.compromised_at != null && s.compromised_at <= time) return "compromised";
+  if (s.down_at != null && s.down_at <= time) return "down";
+  return null;
+}
+
 // Is node `id` broken at minute `time` in this result?
 export function isBroken(result, id, time) {
-  const s = result?.status[id];
-  return !!s && s.state !== "ok" && s.down_at <= time;
+  return stateAt(result, id, time) !== null;
 }
 
 // Weighted % of services down at minute `time`
