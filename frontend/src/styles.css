@@ -1,0 +1,19 @@
+body { margin: 0; font-family: system-ui, sans-serif; background: #f8fafc; }
+.layout { display: flex; height: 100vh; }
+.map { flex: 1; }
+.panel { width: 380px; padding: 16px; overflow-y: auto; background: white; border-left: 1px solid #e2e8f0; }
+.panel h2 { margin-top: 0; font-size: 18px; }
+.panel h3 { font-size: 14px; margin: 16px 0 6px; }
+.row { display: flex; gap: 8px; margin-bottom: 8px; }
+button { padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; background: white; cursor: pointer; }
+button.on { background: #1e293b; color: white; }
+button.primary { background: #2563eb; color: white; border: none; }
+button:disabled { opacity: 0.5; cursor: default; }
+.hint, .muted { color: #64748b; font-size: 12px; }
+.slider { display: block; margin: 12px 0; font-size: 14px; }
+.slider input { width: 100%; }
+.impact { background: #fef2f2; padding: 10px; border-radius: 6px; font-size: 14px; }
+.list { font-size: 13px; padding-left: 20px; margin: 0; }
+.list li { margin-bottom: 4px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 20px; }
+.legend span { color: white; font-size: 11px; padding: 3px 8px; border-radius: 4px; }
