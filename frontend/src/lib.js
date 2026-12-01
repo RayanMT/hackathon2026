@@ -22,11 +22,11 @@ export async function fetchGraph() {
   return (await fetch("/api/graph")).json();
 }
 
-export async function simulate(attacked, isolated, crews) {
+export async function simulate(attacked, isolated, crews, attackTimes = {}) {
   const r = await fetch("/api/simulate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ attacked, isolated, crews }),
+    body: JSON.stringify({ attacked, isolated, crews, attack_times: attackTimes }),
   });
   return r.json();
 }
@@ -38,6 +38,31 @@ export async function ask(question, attacked, isolated, crews) {
     body: JSON.stringify({ question, attacked, isolated, crews }),
   });
   if (!r.ok) throw new Error("AI endpoint not available");
+  return r.json();
+}
+
+export async function fetchPresets() {
+  const r = await fetch("/api/feeds");
+  return r.ok ? r.json() : [];
+}
+
+export async function ingestText(rawText, isolated = [], crews = 2) {
+  const r = await fetch("/api/ingest/text", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ raw_text: rawText, isolated, crews }),
+  });
+  if (!r.ok) throw new Error((await r.json()).detail || "Ingest failed");
+  return r.json();
+}
+
+export async function ingestPreset(name, isolated = [], crews = 2) {
+  const r = await fetch(`/api/ingest/preset/${encodeURIComponent(name)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ attacked: [], isolated, crews }),
+  });
+  if (!r.ok) throw new Error((await r.json()).detail || "Preset ingest failed");
   return r.json();
 }
 
@@ -67,28 +92,4 @@ export function impactAt(graph, result, time) {
 export function planEnd(result) {
   const R = result?.restoration;
   return R ? Math.max(R.time_to_100 || 0, ...R.plan.map((p) => p.end), 10) : 0;
-}
-export async function fetchPresets() {
-  const r = await fetch("/api/feeds");
-  return r.ok ? r.json() : [];
-}
-
-export async function ingestText(rawText, isolated = [], crews = 2) {
-  const r = await fetch("/api/ingest/text", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ raw_text: rawText, isolated, crews }),
-  });
-  if (!r.ok) throw new Error((await r.json()).detail || "Ingest failed");
-  return r.json();
-}
-
-export async function ingestPreset(name, isolated = [], crews = 2) {
-  const r = await fetch(`/api/ingest/preset/${encodeURIComponent(name)}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ attacked: [], isolated, crews }),
-  });
-  if (!r.ok) throw new Error((await r.json()).detail || "Preset ingest failed");
-  return r.json();
 }

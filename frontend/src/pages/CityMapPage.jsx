@@ -700,7 +700,7 @@ export default function CityMapPage(props) {
           </div>
         </section>
 
-        {result && (
+        {(result || feed?.report) && (
           <section className="card">
             <div className="row between">
               <h3>Timeline (T + {time}m)</h3>

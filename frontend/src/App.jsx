@@ -80,37 +80,31 @@ export default function App() {
     [feedReport, feedCursor]
   );
 
-  const feedAttackedSoFar = useMemo(() => {
+  const { feedAttackedSoFar, feedAttackTimesSoFar } = useMemo(() => {
     const seen = new Set();
     const out = [];
+    const times = {};
     for (const d of feedDetectionsSoFar) {
       if (!seen.has(d.node_id)) {
         seen.add(d.node_id);
         out.push(d.node_id);
+        times[d.node_id] = d.line_no; // actual timeline minute when this attack arrives
       }
     }
-    return out;
+    return { feedAttackedSoFar: out, feedAttackTimesSoFar: times };
   }, [feedDetectionsSoFar]);
 
-  // Unified clock: keep simulation time `T` smoothly locked to feed line position (no fighting clocks or resets)
+  // Unified real timeline clock: Line 0 = T+0m, Line 1 = T+1m, ..., Line 100 = T+100m
   useEffect(() => {
     if (!feedReport) return;
     setPlaying(false);
-    const firstAtk = feedReport.detections?.[0]?.line_no ?? 1;
-    const total = feedReport.lines?.length || 100;
-    if (feedCursor < firstAtk) {
-      setTime(0);
-    } else {
-      const span = Math.max(1, total - firstAtk);
-      const syncedT = Math.min(MAX_T, Math.round(((feedCursor - firstAtk) / span) * 145));
-      setTime(syncedT);
-    }
+    setTime(Math.min(MAX_T, feedCursor));
   }, [feedCursor, feedReport]);
 
   // Whenever the live stream crosses a new attack line (or is scrubbed back), auto-sync the Twin & Map!
   useEffect(() => {
     if (!feedReport) return;
-    const key = `${feedAttackedSoFar.join(",")}|${isolated.join(",")}|${crews}`;
+    const key = `${feedAttackedSoFar.map((id) => `${id}@${feedAttackTimesSoFar[id]}`).join(",")}|${isolated.join(",")}|${crews}`;
     if (key === lastFeedAttackKeyRef.current) return;
     lastFeedAttackKeyRef.current = key;
 
@@ -120,12 +114,12 @@ export default function App() {
       return;
     }
     let cancelled = false;
-    simulate(feedAttackedSoFar, isolated, crews).then((sim) => {
+    simulate(feedAttackedSoFar, isolated, crews, feedAttackTimesSoFar).then((sim) => {
       if (cancelled) return;
       setResult(sim);
     });
     return () => { cancelled = true; };
-  }, [feedAttackedSoFar, isolated, crews, feedReport]);
+  }, [feedAttackedSoFar, feedAttackTimesSoFar, isolated, crews, feedReport]);
 
   function startFeedFromData(data) {
     lastFeedAttackKeyRef.current = "__reset__";

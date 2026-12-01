@@ -102,18 +102,25 @@ def combine(times, redundant):
 
 
 # ---------------------------------------------------------------- attack
-def simulate(graph, attacked, isolated=(), horizon=240, crews=2):
+def simulate(graph, attacked, isolated=(), horizon=240, crews=2, attack_times=None):
     attacked, isolated = set(attacked), set(isolated)
+    attack_times = attack_times or {}
     net, dep = build_graphs(graph)
     nodes = {n["id"]: n for n in graph["nodes"]}
 
-    # 1) when is each node compromised (shortest path, isolated nodes removed)
-    open_net = net.subgraph([n for n in net.nodes if n not in isolated])
+    # 1) when is each node compromised (supports staggered attack start times on a real timeline!)
+    open_net = net.subgraph([n for n in net.nodes if n not in isolated]).copy()
     start = [a for a in attacked if a in open_net]
     compromised_at = {n: INF for n in nodes}
     if start:
-        for n, t in nx.multi_source_dijkstra_path_length(open_net, start, weight="minutes").items():
-            compromised_at[n] = t
+        origin = "__attack_origin__"
+        open_net.add_node(origin)
+        for a in start:
+            t0 = max(0, int(attack_times.get(a, 0)))
+            open_net.add_edge(origin, a, minutes=t0)
+        for n, t in nx.single_source_dijkstra_path_length(open_net, origin, weight="minutes").items():
+            if n != origin:
+                compromised_at[n] = t
 
     # 2) when does each node go down (follow dependencies until nothing changes)
     down_at = {n: 0 if n in isolated else compromised_at[n] for n in nodes}
