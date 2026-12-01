@@ -6,6 +6,9 @@ from pydantic import BaseModel
 
 import db
 from simulation import simulate
+from fastapi import HTTPException
+from pathlib import Path
+import ingest
 
 app = FastAPI(title="Cyber Resilience Digital Twin")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -54,6 +57,39 @@ def ask(req: AskRequest):
         f"Tip: use the What-If page to find the best component to isolate."
     )
     return {"answer": answer}
+class IngestTextRequest(BaseModel):
+    raw_text: str
+    isolated: list[str] = []
+    horizon: int = 240
+    crews: int = 2
+
+
+@app.get("/api/feeds")
+def get_feeds():
+    return ingest.list_preset_feeds()
+
+
+@app.post("/api/ingest/text")
+def ingest_text_endpoint(req: IngestTextRequest):
+    graph = db.load_graph()
+    try:
+        report = ingest.ingest_adapter(ingest.TextFeedAdapter(req.raw_text), graph)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid feed format: {exc}")
+    sim = simulate(graph, report["attacked_nodes"], req.isolated, req.horizon, req.crews) if report["attacked_nodes"] else None
+    return {**report, "simulation": sim}
+
+
+@app.post("/api/ingest/preset/{name}")
+def ingest_preset_endpoint(name: str, req: SimRequest):
+    safe = Path(name).name
+    path = ingest.FEEDS_DIR / safe
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Feed preset not found")
+    graph = db.load_graph()
+    report = ingest.ingest_adapter(ingest.FileFeedAdapter(path), graph)
+    sim = simulate(graph, report["attacked_nodes"], req.isolated, req.horizon, req.crews) if report["attacked_nodes"] else None
+    return {**report, "simulation": sim}
 
 
 @app.post("/api/reset")

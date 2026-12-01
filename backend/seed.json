@@ -12,14 +12,23 @@
       "label": "Power Substation",
       "type": "power",
       "x": 920,
-      "y": 0
+      "y": 0,
+      "ee_params": {
+        "voltage_kv": 22.0,
+        "rated_mva": 40.0,
+        "freq_hz": 50.0
+      }
     },
     {
       "id": "backup_generator",
       "label": "Backup Generator",
       "type": "power",
       "x": 1160,
-      "y": 0
+      "y": 0,
+      "ee_params": {
+        "power_kw": 1500,
+        "fuel_autonomy_hours": 48
+      }
     },
     {
       "id": "core_switch",
@@ -83,52 +92,121 @@
     },
     {
       "id": "plc_pump_ramot",
-      "label": "PLC Booster Ramot",
+      "label": "PLC + Tank: Ramot",
       "type": "ot",
       "x": -120,
-      "y": 500
+      "y": 500,
+      "has_tank": true,
+      "tank_minutes": 110,
+      "ee_params": {
+        "power_kw": 95,
+        "voltage_v": 400,
+        "flow_m3h": 340,
+        "capacity_m3": 733,
+        "level_pct": 80,
+        "demand_m3h": 320,
+        "ups_minutes": 0,
+        "startup_minutes": 5
+      }
     },
     {
       "id": "plc_pump_nw",
-      "label": "PLC Pump NW (Ashan)",
+      "label": "PLC + Tank: NW Ashan",
       "type": "ot",
       "x": 80,
-      "y": 500
+      "y": 500,
+      "has_tank": true,
+      "tank_minutes": 95,
+      "ee_params": {
+        "power_kw": 110,
+        "voltage_v": 400,
+        "flow_m3h": 400,
+        "capacity_m3": 752,
+        "level_pct": 80,
+        "demand_m3h": 380,
+        "ups_minutes": 0,
+        "startup_minutes": 5
+      }
     },
     {
       "id": "plc_pump_dv",
       "label": "PLC Pump Dalet-Vav",
       "type": "ot",
       "x": 280,
-      "y": 500
+      "y": 500,
+      "ee_params": {
+        "power_kw": 125,
+        "voltage_v": 400,
+        "flow_m3h": 480,
+        "ups_minutes": 0,
+        "startup_minutes": 4
+      }
     },
     {
       "id": "plc_pump_center",
       "label": "PLC Pump Central",
       "type": "ot",
       "x": 480,
-      "y": 500
+      "y": 500,
+      "ee_params": {
+        "power_kw": 120,
+        "voltage_v": 400,
+        "flow_m3h": 460,
+        "ups_minutes": 0,
+        "startup_minutes": 4
+      }
     },
     {
       "id": "plc_pump_sw",
-      "label": "PLC Pump SW (Neve Z.)",
+      "label": "PLC + Tank: SW Neve Z.",
       "type": "ot",
       "x": 680,
-      "y": 500
+      "y": 500,
+      "has_tank": true,
+      "tank_minutes": 80,
+      "ee_params": {
+        "power_kw": 145,
+        "voltage_v": 400,
+        "flow_m3h": 580,
+        "capacity_m3": 917,
+        "level_pct": 80,
+        "demand_m3h": 550,
+        "ups_minutes": 0,
+        "startup_minutes": 6
+      }
     },
     {
       "id": "plc_pump_se",
       "label": "PLC Pump SE (Noy/Sara)",
       "type": "ot",
       "x": 880,
-      "y": 500
+      "y": 500,
+      "ee_params": {
+        "power_kw": 65,
+        "voltage_v": 400,
+        "flow_m3h": 210,
+        "ups_minutes": 0,
+        "startup_minutes": 3
+      }
     },
     {
       "id": "plc_treatment",
-      "label": "PLC Treatment Plant",
+      "label": "PLC + Tank: Treatment",
       "type": "ot",
       "x": 1080,
-      "y": 500
+      "y": 500,
+      "has_tank": true,
+      "tank_minutes": 90,
+      "ee_params": {
+        "power_kw": 220,
+        "voltage_v": 400,
+        "flow_m3h": 950,
+        "capacity_m3": 1800,
+        "level_pct": 80,
+        "demand_m3h": 960,
+        "ups_minutes": 0,
+        "startup_minutes": 10
+      }
     },
     {
       "id": "chlorine_sensor",
@@ -150,7 +228,12 @@
       "type": "physical",
       "x": 380,
       "y": 650,
-      "redundant": true
+      "redundant": true,
+      "ee_params": {
+        "capacity_m3": 500,
+        "level_pct": 85,
+        "demand_m3h": 212
+      }
     },
     {
       "id": "water_quality",
@@ -396,12 +479,12 @@
     [
       "water_ramot",
       "plc_pump_ramot",
-      12
+      110
     ],
     [
       "water_nw",
       "plc_pump_nw",
-      15
+      95
     ],
     [
       "water_dv",
@@ -416,7 +499,7 @@
     [
       "water_sw",
       "plc_pump_sw",
-      15
+      80
     ],
     [
       "water_se",
@@ -426,12 +509,12 @@
     [
       "water_quality",
       "plc_treatment",
-      30
+      90
     ],
     [
       "water_quality",
       "chlorine_sensor",
-      30
+      90
     ]
   ]
 }

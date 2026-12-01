@@ -11,6 +11,17 @@ function TwinNode({ data }) {
       <div className="tnode-top">
         <span className="tnode-icon">{t.icon}</span>
         <span className="tnode-tag">{s ? s.text : t.name}</span>
+        {data.hasTank && (
+          <span
+            style={{
+              fontSize: 9, fontWeight: 700, padding: "1px 5px", borderRadius: 4,
+              background: "#0e7490", color: "#cffafe", marginLeft: 4,
+            }}
+            title={`On-site water reservoir: +${data.tankMinutes}m autonomy`}
+          >
+            TANK {data.tankMinutes}m
+          </span>
+        )}
         {data.marked && <span className="tnode-mark">{data.marked}</span>}
       </div>
       <div className="tnode-label">{data.label}</div>
@@ -28,7 +39,9 @@ export default function TwinMap({ graph, result, time, attacked = [], isolated =
     data: {
       label: n.label,
       type: n.type,
-            state: stateAt(result, n.id, time),
+      hasTank: !!n.has_tank,
+      tankMinutes: n.tank_minutes || 0,
+      state: stateAt(result, n.id, time),
       marked: attacked.includes(n.id) ? "🎯" : isolated.includes(n.id) ? "⛔" : null,
     },
   })), [graph, result, time, attacked, isolated]);
