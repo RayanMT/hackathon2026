@@ -37,8 +37,9 @@ export async function ask(question, attacked, isolated, crews) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question, attacked, isolated, crews }),
   });
-  if (!r.ok) throw new Error("AI endpoint not available");
-  return r.json();
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.detail || `AI request failed (${r.status})`);
+  return data;
 }
 
 // Visual state of node `id` at minute `time`: "isolated" | "compromised" | "down" | null

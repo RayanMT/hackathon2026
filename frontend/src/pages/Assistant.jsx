@@ -23,8 +23,8 @@ export default function Assistant({ attacked, isolated, crews, labels }) {
     try {
       const r = await ask(text, attacked, isolated, crews);
       setMsgs((m) => [...m, { from: "ai", text: r.answer }]);
-    } catch {
-      setMsgs((m) => [...m, { from: "ai", text: "⚠️ The AI endpoint isn't connected yet (POST /api/ask)." }]);
+    } catch (error) {
+      setMsgs((m) => [...m, { from: "ai", text: `⚠️ ${error.message}` }]);
     }
     setBusy(false);
   }
