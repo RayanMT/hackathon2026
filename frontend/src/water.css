@@ -44,16 +44,6 @@
 /* narrow screens: the cards go under each other instead of squeezing */
 @media (max-width: 1180px) { .act-cards { grid-template-columns: 1fr; } .act-card { flex-direction: column; } }
 
-/* ---------- presentation mode (projector) ---------- */
-/* Bigger text on the normal pages. The two maps keep their size, so clicks on the map stay exact. */
-.present .page { zoom: 1.2; }
-.present .nav.more { display: none; }
-.present .nav { font-size: 16px; padding-top: 11px; padding-bottom: 11px; }
-.present .tnode-label { font-size: 15px; }
-.present .tnode-tag { font-size: 10.5px; }
-.present .clock { font-size: 15px; }
-.present-btn { width: 100%; margin-bottom: 6px; }
-
 /* scenario clock control under the clock in the menu */
 .play-ctl { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
 .play-ctl button { padding: 3px 8px; min-width: 0; font-size: 12px; }

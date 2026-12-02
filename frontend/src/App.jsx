@@ -24,31 +24,9 @@ const PAGES = [
   { id: "assets",   icon: "🏗️", name: "Assets" },
   { id: "ai",       icon: "🤖", name: "AI Assistant" },
 ];
-// Presentation mode (projector): bigger text, and these pages leave the menu
-const MORE_PAGES = ["whatif", "recovery", "assets", "ai"];
-
 export default function App() {
   const [page, setPage] = useState("overview");
   const [graph, setGraph] = useState(null);
-  const [present, setPresent] = useState(() => localStorage.getItem("present") === "1");
-
-  // Presentation mode: button in the menu, or the P key.
-  // e.code = the physical key, so it also works with the Hebrew keyboard (there the key types "פ").
-  // Ignored only while typing text; on the slider or a button it works.
-  useEffect(() => { localStorage.setItem("present", present ? "1" : "0"); }, [present]);
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.code !== "KeyP" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-      const el = e.target;
-      const typing = el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT" ||
-        (el.tagName === "INPUT" && !["range", "checkbox", "radio", "button", "submit"].includes(el.type));
-      if (typing) return;
-      e.preventDefault();
-      setPresent((v) => !v);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
 
   // Playback speed: minutes of the scenario per real second (was 12.5, too fast to read)
   const [speed, setSpeed] = useState(() => +localStorage.getItem("speed") || 2);
@@ -345,7 +323,7 @@ export default function App() {
   };
 
   return (
-    <div className={"app" + (present ? " present" : "")}>
+    <div className="app">
       <nav className="sidebar">
         <div className="brand">
           <span className="logo">💧</span>
@@ -355,15 +333,12 @@ export default function App() {
           </div>
         </div>
         {PAGES.map((p) => (
-          <button key={p.id} className={"nav" + (page === p.id ? " active" : "") + (MORE_PAGES.includes(p.id) && page !== p.id ? " more" : "")} onClick={() => setPage(p.id)}>
+          <button key={p.id} className={"nav" + (page === p.id ? " active" : "")} onClick={() => setPage(p.id)}>
             <span>{p.icon}</span>{p.name}
             {p.id === "feed" && feedStreaming && <span style={{ marginLeft: "auto", color: "#ef4444", fontSize: 10, fontWeight: 700 }}>LIVE</span>}
           </button>
         ))}
         <div className="sidebar-foot">
-          <button className="ghost small present-btn" onClick={() => setPresent((v) => !v)} title="Projector mode (key: P)">
-            {present ? "Exit presentation (P)" : "Presentation (P)"}
-          </button>
           <span className={"status-pill " + alert}>● {alertText}</span>
           <span className="clock">T + {time} min</span>
           {result && !feedReport && (
