@@ -62,7 +62,7 @@ export default function Recovery({ result, labels, crews, applyCrews, go }) {
       <div className="page-head">
         <div>
           <h1>Recovery plan</h1>
-          <p className="muted">{R.crews} repair {R.crews === 1 ? "crew" : "crews"} · most important services first</p>
+          <p className="muted">{R.crews} repair {R.crews === 1 ? "crew" : "crews"} · compromised nodes cleaned first to prevent re-infection, then isolated nodes reconnected</p>
         </div>
       </div>
 

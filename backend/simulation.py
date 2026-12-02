@@ -266,7 +266,7 @@ def simulate(graph, attacked, isolated=(), horizon=300, crews=2, attack_times=No
         "warnings": warnings,
         "active_bypasses": sorted(manual_bypasses),
         "bypass_effects": bypass_active,
-        "restoration": restore(dep, nodes, status, crews),
+        "restoration": restore(dep, nodes, status, crews, attacked=attacked),
     }
 
 
@@ -277,20 +277,68 @@ def service_value(dep, nodes, n):
                if nodes[d]["type"] == "service")
 
 
-def _restore_once(dep, nodes, status, crews=2):
+def _restore_once(dep, nodes, status, crews=2, attacked=()):
     """Plan the repair for a single crew count: which node, which crew, start/end time,
-    and how much of the services is back over time."""
+    and how much of the services is back over time.
+
+    Two-phase cyber-safe recovery to prevent re-infection:
+      1. Eradication: neutralize initial attack entry point(s) first, then clean & restore
+         all remaining compromised nodes (ordered by dependencies and service criticality).
+      2. Reconnection: reconnect isolated nodes ONLY after every compromised node is clean.
+    """
     to_fix = {n for n, s in status.items()
               if s["state"] in ("compromised", "isolated") and nodes[n]["type"] != "service"}
     if not to_fix:
         return {"plan": [], "curve": [{"t": 0, "pct": 100}], "time_to_80": 0, "time_to_100": 0, "crews": crews}
 
-    # order: respects dependencies, and inside that, most valuable first
+    # Entry points (patient zero): initially attacked compromised nodes, or earliest compromised_at
+    comp_set = {n for n in to_fix if status[n]["state"] == "compromised"}
+    entry_points = {n for n in attacked if n in comp_set}
+    if not entry_points and comp_set:
+        min_t = min((status[n]["compromised_at"] for n in comp_set if status[n]["compromised_at"] is not None), default=None)
+        if min_t is not None:
+            entry_points = {n for n in comp_set if status[n]["compromised_at"] == min_t}
+
+    # order: respects dependencies; inside that, entry points first, then most valuable services first
     order = list(nx.lexicographical_topological_sort(
-        dep, key=lambda n: (-service_value(dep, nodes, n), n)))
+        dep, key=lambda n: (0 if n in entry_points else 1, -service_value(dep, nodes, n), n)))
+
+    compromised = [n for n in order if n in comp_set]
+    isolated = [n for n in order if n in to_fix and status[n]["state"] == "isolated"]
 
     crew_free = [0] * crews  # when each crew is free next
-    up_at, plan = {}, []
+    done_at, plan = {}, []
+
+    def schedule(node_list, min_start, phase):
+        for n in node_list:
+            # Wait for any dependency that was already scheduled in this/earlier phase
+            pred_done = [done_at[p] for p in dep.predecessors(n) if p in done_at]
+            deps_ready = (min(pred_done) if nodes[n].get("redundant") else max(pred_done)) if pred_done else 0
+            minutes = repair_duration_minutes(nodes[n], status[n]["state"])
+            crew = min(range(crews), key=lambda c: crew_free[c])
+            start = max(crew_free[crew], deps_ready, min_start)
+            end = start + minutes
+            crew_free[crew] = end
+            done_at[n] = end
+            plan.append({
+                "node": n,
+                "crew": crew + 1,
+                "start": start,
+                "end": end,
+                "phase": phase,
+                "action": "reconnect" if status[n]["state"] == "isolated" else "clean & restore",
+                "restores_value": service_value(dep, nodes, n),
+            })
+
+    # Phase 1: clean & restore all compromised nodes before reconnecting any isolated barrier
+    schedule(compromised, 0, "eradication")
+    eradication_done = max((done_at[n] for n in compromised), default=0)
+
+    # Phase 2: only reconnect isolated nodes once every compromised node is clean
+    schedule(isolated, eradication_done, "reconnection")
+
+    # Compute when each node is actually operational (fixed AND dependencies operational)
+    up_at = {}
     for n in order:
         preds = list(dep.predecessors(n))
         # Recovery is the dual of failure: redundant needs only the FIRST dep back (min),
@@ -299,15 +347,7 @@ def _restore_once(dep, nodes, status, crews=2):
         deps_ready = (min(pred_times) if nodes[n].get("redundant") else max(pred_times)) if pred_times else 0
 
         if n in to_fix:
-            minutes = repair_duration_minutes(nodes[n], status[n]["state"])
-            crew = min(range(crews), key=lambda c: crew_free[c])
-            start = max(crew_free[crew], deps_ready)
-            end = start + minutes
-            crew_free[crew] = end
-            up_at[n] = end
-            plan.append({"node": n, "crew": crew + 1, "start": start, "end": end,
-                         "action": "reconnect" if status[n]["state"] == "isolated" else "clean & restore",
-                         "restores_value": service_value(dep, nodes, n)})
+            up_at[n] = max(done_at[n], deps_ready)
         elif status[n]["state"] == "ok":
             up_at[n] = 0
         else:  # down only because of dependencies: back when they are back
@@ -322,15 +362,15 @@ def _restore_once(dep, nodes, status, crews=2):
              for t in times]
     time_to = lambda p: next((c["t"] for c in curve if c["pct"] >= p), None)
 
-    plan.sort(key=lambda p: p["start"])
+    plan.sort(key=lambda p: (p["start"], 0 if p["node"] in entry_points else 1, p["end"]))
     return {"plan": plan, "curve": curve, "crews": crews,
             "time_to_80": time_to(80), "time_to_100": time_to(100)}
 
 
-def restore(dep, nodes, status, crews=2):
+def restore(dep, nodes, status, crews=2, attacked=()):
     """Plan the repair for `crews`, plus 1..6 crew curves so the UI can recommend
     the minimum crews needed for any target recovery % and target time."""
-    result = _restore_once(dep, nodes, status, crews)
+    result = _restore_once(dep, nodes, status, crews, attacked=attacked)
     result["crew_options"] = [
         {
             "crews": c,
@@ -339,7 +379,7 @@ def restore(dep, nodes, status, crews=2):
             "curve": r["curve"],
         }
         for c in range(1, 7)
-        for r in (_restore_once(dep, nodes, status, c),)
+        for r in (_restore_once(dep, nodes, status, c, attacked=attacked),)
     ]
     return result
 
