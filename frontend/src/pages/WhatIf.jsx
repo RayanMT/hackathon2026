@@ -1,3 +1,4 @@
+import Icon from "../components/Icon";
 import { useState } from "react";
 import { simulate, TYPE } from "../lib";
 
@@ -41,7 +42,7 @@ export default function WhatIf({ graph, attacked, crews, labels, go }) {
       <div className="page">
         <h1>What-If</h1>
         <section className="card empty">
-          <div className="empty-icon">🧪</div>
+          <div className="empty-icon"><Icon name="whatif" size={25} /></div>
           <p>First choose what is attacked on the <a onClick={() => go("twin")}>Digital Twin</a> page.</p>
         </section>
       </div>
@@ -67,7 +68,7 @@ export default function WhatIf({ graph, attacked, crews, labels, go }) {
           </select>
           <button className="primary" onClick={compare} disabled={busy}>Compare</button>
           <span className="muted">or</span>
-          <button className="ghost" onClick={findBest} disabled={busy}>⭐ Find the best component to isolate</button>
+          <button className="ghost" onClick={findBest} disabled={busy}><Icon name="search" size={15} />Find the best component to isolate</button>
         </div>
       </section>
 
@@ -81,7 +82,9 @@ export default function WhatIf({ graph, attacked, crews, labels, go }) {
             <tbody>
               {rows.map((r) => (
                 <tr key={r.label} className={r.impact === best && rows.length > 1 ? "best" : ""}>
-                  <td><b>{r.label}</b></td>
+                  <td><b>{r.label.startsWith("⭐ ") ? (
+                    <><span role="img" aria-label="Recommended option"><Icon name="star" size={14} /></span> {r.label.slice("⭐ ".length)}</>
+                  ) : r.label}</b></td>
                   <td className={r.impact >= 50 ? "red" : r.impact > 0 ? "orange" : "green"}><b>{r.impact}%</b></td>
                   <td>{r.lost}</td>
                   <td>{r.t80} min</td>

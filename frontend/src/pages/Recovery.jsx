@@ -1,3 +1,4 @@
+import Icon from "../components/Icon";
 import { RecoveryCurve, CrewGantt } from "../components/Charts";
 import { planEnd } from "../lib";
 
@@ -7,7 +8,7 @@ export default function Recovery({ result, labels, crews, go }) {
       <div className="page">
         <h1>Recovery plan</h1>
         <section className="card empty">
-          <div className="empty-icon">🛠️</div>
+          <div className="empty-icon"><Icon name="recovery" size={25} /></div>
           <p>Run a scenario on the <a onClick={() => go("twin")}>Digital Twin</a> page first.</p>
         </section>
       </div>

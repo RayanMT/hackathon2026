@@ -1,3 +1,4 @@
+import Icon from "../components/Icon";
 import TwinMap from "../components/TwinMap";
 import { MAX_T, impactAt } from "../lib";
 
@@ -15,13 +16,13 @@ export default function TwinPage(props) {
         <section className="card">
           <h3>Scenario</h3>
           <div className="seg">
-            <button className={mode === "attack" ? "on attack" : ""} onClick={() => setMode("attack")}>🎯 Attack</button>
-            <button className={mode === "isolate" ? "on isolate" : ""} onClick={() => setMode("isolate")}>⛔ Isolate</button>
+            <button className={mode === "attack" ? "on attack" : ""} onClick={() => setMode("attack")}><Icon name="target" size={16} />Attack</button>
+            <button className={mode === "isolate" ? "on isolate" : ""} onClick={() => setMode("isolate")}><Icon name="isolate" size={16} />Isolate</button>
           </div>
           <p className="hint">Click components on the map to {mode === "attack" ? "mark them as attacked" : "disconnect them"}.</p>
           <div className="chips">
-            {attacked.map((id) => <span key={id} className="chip red">🎯 {labels[id]}</span>)}
-            {isolated.map((id) => <span key={id} className="chip gray">⛔ {labels[id]}</span>)}
+            {attacked.map((id) => <span key={id} className="chip red"><Icon name="target" size={14} />{labels[id]}</span>)}
+            {isolated.map((id) => <span key={id} className="chip gray"><Icon name="isolate" size={14} />{labels[id]}</span>)}
           </div>
           <div className="row between">
             <label className="crews">Repair crews
@@ -33,7 +34,7 @@ export default function TwinPage(props) {
             </label>
             <div className="row">
               <button className="ghost" onClick={clear}>Clear</button>
-              <button className="primary" onClick={run} disabled={!attacked.length}>▶ Run</button>
+              <button className="primary" onClick={run} disabled={!attacked.length}><Icon name="play" size={15} />Run</button>
             </div>
           </div>
         </section>
@@ -44,7 +45,7 @@ export default function TwinPage(props) {
               <div className="row between">
                 <h3>Playback</h3>
                 <button className="ghost small" onClick={() => { if (time >= MAX_T) setTime(0); setPlaying(!playing); }}>
-                  {playing ? "❚❚ Pause" : "▶ Play"}
+                  <Icon name={playing ? "pause" : "play"} size={14} />{playing ? "Pause" : "Play"}
                 </button>
               </div>
               <input type="range" min="0" max={MAX_T} value={time}
@@ -60,7 +61,7 @@ export default function TwinPage(props) {
           </>
         ) : (
           <section className="card empty">
-            <div className="empty-icon">🛡️</div>
+            <div className="empty-icon"><Icon name="shield" size={25} /></div>
             <p>Pick a component to attack (try <b>Office PC</b>), then press <b>Run</b>.</p>
             <p className="muted">Then add an isolation (try <b>SCADA Server</b>) and compare.</p>
           </section>

@@ -11,18 +11,19 @@ import "./water.css";
 import Events from "./pages/Events";
 import Assets from "./pages/Assets";
 import Assistant from "./pages/Assistant";
+import Icon from "./components/Icon";
 
 const PAGES = [
-  { id: "overview", icon: "📊", name: "Overview" },
-  { id: "twin",     icon: "🗺️", name: "Digital Twin" },
-  { id: "citymap",  icon: "BS", name: "Be'er Sheva Map" },
-  { id: "feed",     icon: "IN", name: "Data Feed" },
-  { id: "whatif",   icon: "🧪", name: "What-If" },
-  { id: "recovery", icon: "🛠️", name: "Recovery" },
-  { id: "water",    icon: "💧", name: "Water" },
-  { id: "events",   icon: "📋", name: "Event Log" },
-  { id: "assets",   icon: "🏗️", name: "Assets" },
-  { id: "ai",       icon: "🤖", name: "AI Assistant" },
+  { id: "overview", name: "Overview" },
+  { id: "twin", name: "Digital Twin" },
+  { id: "citymap", name: "Be'er Sheva Map" },
+  { id: "feed", name: "Data Feed" },
+  { id: "whatif", name: "What-If" },
+  { id: "recovery", name: "Recovery" },
+  { id: "water", name: "Water" },
+  { id: "events", name: "Event Log" },
+  { id: "assets", name: "Assets" },
+  { id: "ai", name: "AI Assistant" },
 ];
 // Presentation mode (projector): bigger text, and these pages leave the menu
 const MORE_PAGES = ["whatif", "recovery", "assets", "ai"];
@@ -31,6 +32,12 @@ export default function App() {
   const [page, setPage] = useState("overview");
   const [graph, setGraph] = useState(null);
   const [present, setPresent] = useState(() => localStorage.getItem("present") === "1");
+
+  const [theme, setTheme] = useState(() => localStorage.getItem("aquatwin-theme") === "light" ? "light" : "dark");
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("aquatwin-theme", theme);
+  }, [theme]);
 
   // Presentation mode: button in the menu, or the P key.
   // e.code = the physical key, so it also works with the Hebrew keyboard (there the key types "פ").
@@ -320,17 +327,22 @@ export default function App() {
 
   return (
     <div className={"app" + (present ? " present" : "")}>
-      <nav className="sidebar">
+      <nav className="sidebar" aria-label="Main navigation">
         <div className="brand">
-          <span className="logo">💧</span>
+          <span className="logo"><Icon name="aqua" size={25} /></span>
           <div>
             <div className="brand-title">AquaTwin</div>
             <div className="brand-sub">Cyber Resilience Twin</div>
           </div>
         </div>
+        <button type="button" className="ghost theme-toggle" aria-pressed={theme === "dark"}
+          aria-label="Dark mode" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+          <Icon name={theme === "dark" ? "moon" : "sun"} size={17} />
+          {theme === "dark" ? "Dark mode" : "Light mode"}
+        </button>
         {PAGES.map((p) => (
-          <button key={p.id} className={"nav" + (page === p.id ? " active" : "") + (MORE_PAGES.includes(p.id) && page !== p.id ? " more" : "")} onClick={() => setPage(p.id)}>
-            <span>{p.icon}</span>{p.name}
+          <button key={p.id} className={"nav" + (page === p.id ? " active" : "") + (MORE_PAGES.includes(p.id) && page !== p.id ? " more" : "")} aria-current={page === p.id ? "page" : undefined} onClick={() => setPage(p.id)}>
+            <Icon name={p.id} />{p.name}
             {p.id === "feed" && feedStreaming && <span style={{ marginLeft: "auto", color: "#ef4444", fontSize: 10, fontWeight: 700 }}>LIVE</span>}
           </button>
         ))}
@@ -339,11 +351,11 @@ export default function App() {
             {present ? "Exit presentation (P)" : "Presentation (P)"}
           </button>
           <span className={"status-pill " + alert}>● {alertText}</span>
-          <span className="clock">T + {time} min</span>
+          <span className="clock"><Icon name="clock" size={15} /> T + {time} min</span>
           {result && !feedReport && (
             <div className="play-ctl" title="Scenario clock: play / pause and speed (minutes per second)">
-              <button className="ghost small" onClick={() => { if (time >= MAX_T) setTime(0); setPlaying(!playing); }}>
-                {playing ? "❚❚" : "▶"}
+              <button className="ghost small" aria-label={playing ? "Pause simulation" : "Play simulation"} onClick={() => { if (time >= MAX_T) setTime(0); setPlaying(!playing); }}>
+                <Icon name={playing ? "pause" : "play"} size={14} />
               </button>
               {[1, 2, 10].map((s) => (
                 <button key={s} className={"ghost small" + (speed === s ? " on" : "")} onClick={() => setSpeed(s)}>
@@ -354,7 +366,7 @@ export default function App() {
             </div>
           )}
           {feedReport && (
-            <span className="clock" style={{ color: feedStreaming ? "#38bdf8" : "var(--muted)" }}>
+            <span className="clock" style={{ color: feedStreaming ? "var(--ui-accent-text)" : "var(--muted)" }}>
               Feed: L{feedCursor}/{feedReport.lines.length}
             </span>
           )}

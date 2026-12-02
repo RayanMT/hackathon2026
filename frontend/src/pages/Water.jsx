@@ -1,3 +1,4 @@
+import Icon from "../components/Icon";
 import { useEffect, useState } from "react";
 import { fetchWaterScenarios, fetchWaterScenario, fetchWaterFromMap, fetchWaterFeed, feedAttackTimes } from "../lib";
 import WaterTimeline from "../components/WaterTimeline";
@@ -119,7 +120,7 @@ export default function Water({ attacked, isolated, bypasses = [], result, crews
   const shownDiagnosis = diagnosis.filter((d) => d.minute <= (feed?.cursor ?? 0));
 
   return (
-    <div className="page">
+    <div className="page water-page">
       <div className="page-head">
         <div>
           <h1>Water decisions</h1>
@@ -130,7 +131,7 @@ export default function Water({ attacked, isolated, bypasses = [], result, crews
       <section className="card">
         <h3>Scenario</h3>
         <div className="row wrap">
-          <button className={source === "map" ? "primary" : "ghost"} onClick={() => setSource("map")}>🗺️ From the map</button>
+          <button className={source === "map" ? "primary" : "ghost"} onClick={() => setSource("map")}><Icon name="citymap" size={15} />From the map</button>
           {scenarios.map((s) => (
             <button key={s.name} className={source === s.name ? "primary" : "ghost"} onClick={() => setSource(s.name)}>{s.title}</button>
           ))}
@@ -138,9 +139,9 @@ export default function Water({ attacked, isolated, bypasses = [], result, crews
         {source !== "map" && <p className="hint">Prepared example for one site. It is not on the map, so the Event Log does not show it.</p>}
         {source === "map" && result && (
           <div className="chips">
-            {attacked.map((id) => <span key={id} className="chip red">🎯 {labels[id]}</span>)}
-            {isolated.map((id) => <span key={id} className="chip gray">⛔ {labels[id]}</span>)}
-            {bypasses.map((id) => <span key={id} className="chip green">🔧 {BYPASS_NAMES[id] ?? id} (open)</span>)}
+            {attacked.map((id) => <span key={id} className="chip red"><Icon name="target" size={14} />{labels[id]}</span>)}
+            {isolated.map((id) => <span key={id} className="chip gray"><Icon name="isolate" size={14} />{labels[id]}</span>)}
+            {bypasses.map((id) => <span key={id} className="chip green"><Icon name="wrench" size={14} />{BYPASS_NAMES[id] ?? id} (open)</span>)}
           </div>
         )}
       </section>
@@ -148,7 +149,7 @@ export default function Water({ attacked, isolated, bypasses = [], result, crews
       {error && <section className="card warn"><p>Could not load the water model. Is the backend running?</p></section>}
       {source === "map" && !result && (
         <section className="card empty">
-          <div className="empty-icon">💧</div>
+          <div className="empty-icon"><Icon name="water" size={25} /></div>
           <p>Run a scenario on the <a onClick={() => go("twin")}>Digital Twin</a> page, or choose a prepared scenario above.</p>
         </section>
       )}
@@ -165,11 +166,11 @@ export default function Water({ attacked, isolated, bypasses = [], result, crews
           <section className={"card" + (sites.length ? " warn" : "")}>
             <h3>Recommendations (by priority)</h3>
             {sites.length === 0 && <b>All pumps work. The water supply is stable</b>}
-            {report.soroka_risk && <p>🏥 <b>Soroka at risk</b>: {report.soroka_risk.advice}</p>}
+            {report.soroka_risk && <p><Icon name="hospital" size={16} /> <b>Soroka at risk</b>: {report.soroka_risk.advice}</p>}
             <ol>
               {sites.map((s) => <li key={s.id}><b>{s.name}</b>: {s.advice}</li>)}
             </ol>
-            {report.notes.map((n) => <p key={n}>⚠️ {n}</p>)}
+            {report.notes.map((n) => <p key={n}><Icon name="warning" size={15} /> {n}</p>)}
           </section>
 
           {sites.length > 0 && (
