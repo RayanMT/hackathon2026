@@ -24,6 +24,35 @@ const FOCUS_PRESETS = [
 
 const EXTRA_SERVICES = ["hospital_power", "remote_monitor", "resident_app", "billing_service"];
 
+const MANUAL_BYPASS_DEFS = [
+  {
+    id: "valve_south_to_north",
+    title: "Manual Pipe: South -> North (15m)",
+    desc: "50% emergency flow: Central->Ramot (390/460 m³/h) & SW->NW (465/580 m³/h)",
+    pipes: [
+      { from: "plc_pump_center", to: "plc_pump_ramot", svc: "water_ramot" },
+      { from: "plc_pump_sw", to: "plc_pump_nw", svc: "water_nw" },
+    ],
+  },
+  {
+    id: "valve_north_to_south",
+    title: "Manual Pipe: North -> South (15m)",
+    desc: "50% emergency flow: Dalet-Vav->Central (472/480 m³/h) & NW->SE (235/400 m³/h)",
+    pipes: [
+      { from: "plc_pump_dv", to: "plc_pump_center", svc: "water_center" },
+      { from: "plc_pump_nw", to: "plc_pump_se", svc: "water_se" },
+    ],
+  },
+  {
+    id: "manual_chlorination",
+    title: "Manual Chlorination / Mekorot (45m)",
+    desc: "Air-gapped analog dosing ready in 45m (within 90m treatment tank buffer)",
+    pipes: [
+      { from: "plc_treatment", to: "chlorine_sensor", svc: "water_quality" },
+    ],
+  },
+];
+
 // Exact Web Mercator (EPSG:3857) projection aligned pixel-for-pixel with beer_sheva_satellite.jpg
 function projectMercator([lon, lat]) {
   const n = 2 ** SAT.zoom;
@@ -89,6 +118,7 @@ function zoneStatusAt(props, result, time) {
   const qualSt = stateAt(result, props.quality_service_id, time);
   const waterMeta = result.status?.[svcId];
   const qualMeta = result.status?.[props.quality_service_id];
+  const bp = result.bypass_effects?.[svcId];
 
   if (waterSt) {
     return {
@@ -103,6 +133,30 @@ function zoneStatusAt(props, result, time) {
       label: "WATER QUALITY ALERT",
       detail: `Treatment / chlorination offline since T+${qualMeta?.down_at ?? time}m`,
     };
+  }
+
+  // Active 50% emergency manual bypass (real 15m crew arrival time + EE hydraulic load!)
+  if (bp && time >= bp.fault_at) {
+    if (time < bp.ready_at) {
+      if (bp.role !== "donor_50pct") {
+        const wait = bp.ready_at - time;
+        return {
+          code: "warning",
+          label: `VALVE CREW (${wait}m)`,
+          detail: `Field crew opening manual tie valve at T+${bp.ready_at}m (${bp.donor_label})`,
+        };
+      }
+    } else {
+      const loadTxt = bp.capacity_m3h ? ` · ${bp.used_m3h}/${bp.capacity_m3h} m³/h` : "";
+      return {
+        code: "bypass",
+        label: bp.role === "donor_50pct" ? "SHARING 50%" : "EMERGENCY 50%",
+        detail:
+          bp.role === "donor_50pct"
+            ? `Conservation mode (50% demand) sharing supply via manual valve${loadTxt}`
+            : `Sustained at 50% via ${bp.donor_label} since T+${bp.ready_at}m${loadTxt}`,
+      };
+    }
   }
 
   const pumpsBroken = props.redundant_water
@@ -127,7 +181,7 @@ function zoneStatusAt(props, result, time) {
 export default function CityMapPage(props) {
   const {
     graph, result, time, setTime, playing, setPlaying,
-    attacked, isolated, mode, setMode,
+    attacked, isolated, bypasses = [], toggleBypass, mode, setMode,
     onNodeClick, run, clear, labels, go, feed,
   } = props;
 
@@ -441,6 +495,7 @@ export default function CityMapPage(props) {
               const dynOpacity =
                 st.code === "outage" ? z.impactOpacity
                 : st.code === "warning" ? z.impactOpacity * 0.85
+                : st.code === "bypass" ? 0.24
                 : st.code === "quality" ? 0.22
                 : undefined;
 
@@ -525,6 +580,28 @@ export default function CityMapPage(props) {
               );
             })}
 
+            {/* 4b. Active Manual Air-Gapped Mechanical Bypass Pipes (faint while crew en route, bright green once opened!) */}
+            {MANUAL_BYPASS_DEFS.filter((b) => bypasses.includes(b.id)).flatMap((b) =>
+              b.pipes.map((p, idx) => {
+                const a = facById[p.from];
+                const bPin = facById[p.to];
+                if (!a || !bPin) return null;
+                const eff = result?.bypass_effects?.[p.svc];
+                const activeNow = eff && time >= eff.ready_at;
+                return (
+                  <line
+                    key={`bp_${b.id}_${idx}`}
+                    x1={a.x} y1={a.y} x2={bPin.x} y2={bPin.y}
+                    style={{
+                      strokeWidth: (activeNow ? 5.8 : 3.2) * uiScale,
+                      opacity: activeNow ? 0.98 : 0.45,
+                    }}
+                    className="geo-link kind-bypass"
+                  />
+                );
+              })
+            )}
+
             {/* 5. Neighborhood Labels */}
             {showLabels && nhoodLabels.map((lbl) => (
               <text
@@ -556,6 +633,11 @@ export default function CityMapPage(props) {
                   onClick={(e) => {
                     e.stopPropagation();
                     if (didDragRef.current) return;
+                    if (f.props.type === "service") {
+                      // Clicking Soroka pin inspects the hospital polygon instead of falsely marking a service as HACKED
+                      setSelectedId("sa_634");
+                      return;
+                    }
                     onNodeClick(null, { id: nid });
                   }}
                 >
@@ -644,6 +726,28 @@ export default function CityMapPage(props) {
                     >
                       Reset
                     </button>
+                    {feed.setAutoPause && (
+                      <label
+                        className="geo-toggle"
+                        style={{ fontSize: 11.5, marginLeft: 4 }}
+                        title="Pause automatically when a new cyber attack hits so you can isolate and open manual bypasses live"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={!!feed.autoPause}
+                          onChange={(e) => feed.setAutoPause(e.target.checked)}
+                        />
+                        Auto-pause
+                      </label>
+                    )}
+                    {!feed.streaming && feed.cursor > 0 && feed.report.lines[feed.cursor - 1]?.is_attack && (
+                      <span
+                        className="chip red"
+                        style={{ fontSize: 11, padding: "2px 8px", fontWeight: 700 }}
+                      >
+                        ATTACK HIT — ISOLATE / BYPASS &amp; PLAY
+                      </span>
+                    )}
                   </div>
                   <div className="row" style={{ flex: 1, minWidth: 160, maxWidth: 300 }}>
                     <input
@@ -675,11 +779,10 @@ export default function CityMapPage(props) {
 
         <div className="legend">
           <span><i style={{ background: "#38bdf8" }} />Normal</span>
-          <span><i style={{ background: "#f97316" }} />Pressure dropping / tank draining</span>
+          <span><i style={{ background: "#10b981" }} />Emergency 50% (manual valve)</span>
+          <span><i style={{ background: "#f97316" }} />Tank draining / valve crew en route</span>
           <span><i style={{ background: "#eab308" }} />Water quality alert</span>
           <span><i style={{ background: "#ef4444" }} />Water outage</span>
-          <span className="legend-sep" />
-          <span className="muted">All 19 graph infrastructure nodes clickable · Scroll to zoom · Drag to pan</span>
         </div>
       </div>
 
@@ -701,6 +804,34 @@ export default function CityMapPage(props) {
             <button className="primary" onClick={run} disabled={!attacked.length}>Run Simulation</button>
           </div>
         </section>
+
+        {/* Manual Air-Gapped Field Bypasses (Non-Digital Resilience) */}
+        {toggleBypass && (
+          <section className="card">
+            <h3>Manual Field Bypasses (Air-Gapped)</h3>
+            <div className="geo-bypass-list">
+              {MANUAL_BYPASS_DEFS.map((b) => {
+                const on = bypasses.includes(b.id);
+                return (
+                  <button
+                    key={b.id}
+                    className={"geo-bypass-btn" + (on ? " active" : "")}
+                    onClick={() => toggleBypass(b.id)}
+                    title={b.desc}
+                  >
+                    <div className="row between">
+                      <strong>{b.title}</strong>
+                      <span className="badge" style={{ background: on ? "#15803d" : "#334155" }}>
+                        {on ? "OPEN" : "CLOSED"}
+                      </span>
+                    </div>
+                    <div className="hint" style={{ textAlign: "left", marginTop: 2 }}>{b.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {(result || feed?.report) && (
           <section className="card">
@@ -782,11 +913,14 @@ export default function CityMapPage(props) {
               </div>
               <div className="muted">{activeZone.props.neighborhood_en} · CBS Area #{activeZone.props.stat_area}</div>
               <div className="geo-metrics">
-                <div><span>Residents</span><b>{activeZone.props.population.toLocaleString()}</b></div>
+                <div><span>{activeZone.props.zone === "hospital" ? "Patients & Staff" : "Residents"}</span><b>{activeZone.props.population.toLocaleString()}</b></div>
                 <div><span>Children 0-17</span><b>{activeZone.props.children_0_17.toLocaleString()}</b></div>
                 <div><span>Elderly 65+</span><b>{activeZone.props.elderly_65_plus.toLocaleString()}</b></div>
                 <div><span>Fire Hydrants</span><b>{activeZone.props.fire_hydrants}</b></div>
               </div>
+              {activeZone.props.special_note && (
+                <div className="hint" style={{ color: "#7dd3fc", marginTop: 6 }}>{activeZone.props.special_note}</div>
+              )}
               <div className="hint" style={{ marginTop: 8 }}>
                 Fed by: <b>{activeZone.props.pump_nodes.map((id) => labels[id] || id).join(" + ")}</b>
                 {activeZone.props.has_local_tank

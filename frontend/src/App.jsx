@@ -27,11 +27,13 @@ const PAGES = [
 export default function App() {
   const [page, setPage] = useState("overview");
   const [graph, setGraph] = useState(null);
+  const [backendErr, setBackendErr] = useState("");
 
   // Shared scenario state across all pages
   const [mode, setMode] = useState("attack");
   const [attacked, setAttacked] = useState([]);
   const [isolated, setIsolated] = useState([]);
+  const [bypasses, setBypasses] = useState([]); // air-gapped manual field valves/bypasses
   const [crews, setCrews] = useState(2);
   const [result, setResult] = useState(null);
   const [time, setTime] = useState(MAX_T);
@@ -42,13 +44,17 @@ export default function App() {
   const [feedReport, setFeedReport] = useState(null);
   const [feedCursor, setFeedCursor] = useState(0);
   const [feedStreaming, setFeedStreaming] = useState(false);
-  const [feedSpeedMs, setFeedSpeedMs] = useState(160);
+  const [feedSpeedMs, setFeedSpeedMs] = useState(150);
+  const [autoPauseOnAttack, setAutoPauseOnAttack] = useState(true);
   const [feedBusy, setFeedBusy] = useState(false);
   const [feedErr, setFeedErr] = useState("");
   const lastFeedAttackKeyRef = useRef("");
+  const lastAutoPausedLineRef = useRef(-1);
 
   useEffect(() => {
-    fetchGraph().then(setGraph);
+    fetchGraph()
+      .then((g) => { setGraph(g); setBackendErr(""); })
+      .catch(() => setBackendErr("Backend server is not reachable on port 8000. Start uvicorn in backend/ and refresh."));
     fetchPresets().then(setFeedPresets).catch(() => setFeedPresets([]));
   }, []);
 
@@ -61,7 +67,7 @@ export default function App() {
     return () => clearInterval(id);
   }, [playing]);
 
-  // Live telemetry stream ticker (pure state update; hands off smoothly to post-attack tank clock at end!)
+  // Live telemetry stream ticker (1 line = 1 minute, synced 1:1 with T+0..T+300m)
   useEffect(() => {
     if (!feedStreaming || !feedReport) return;
     const maxLines = feedReport.lines?.length || 0;
@@ -90,23 +96,39 @@ export default function App() {
     return { feedAttackedSoFar: out, feedAttackTimesSoFar: times };
   }, [feedDetectionsSoFar]);
 
-  // Unified real timeline clock: L0..L100 -> T+0m..T+100m, then continues smoothly T+100m -> T+300m for tank depletion!
+  // Unified real timeline clock: L0..L300 -> T+0m..T+300m, with auto-pause on attack waves for live reaction
   useEffect(() => {
     if (!feedReport) return;
     const maxLines = feedReport.lines?.length || 0;
     setTime(Math.min(MAX_T, feedCursor));
+
+    if (feedCursor < lastAutoPausedLineRef.current) {
+      lastAutoPausedLineRef.current = -1;
+    }
+
+    const hitAttackHere =
+      feedCursor > 0 &&
+      (feedReport.detections || []).some((d) => d.line_no === feedCursor);
+
+    if (feedStreaming && autoPauseOnAttack && hitAttackHere && lastAutoPausedLineRef.current !== feedCursor) {
+      lastAutoPausedLineRef.current = feedCursor;
+      setFeedStreaming(false);
+      setPlaying(false);
+      return;
+    }
+
     if (feedCursor >= maxLines && feedStreaming) {
       setFeedStreaming(false);
-      setPlaying(true);
+      setPlaying(maxLines < MAX_T);
     } else {
       setPlaying(false);
     }
-  }, [feedCursor, feedReport]);
+  }, [feedCursor, feedReport, feedStreaming, autoPauseOnAttack]);
 
-  // Whenever the live stream crosses a new attack line (or is scrubbed back), auto-sync the Twin & Map!
+  // Whenever the live stream crosses a new attack line OR operator isolates/opens a bypass live, re-simulate in place!
   useEffect(() => {
     if (!feedReport) return;
-    const key = `${feedAttackedSoFar.map((id) => `${id}@${feedAttackTimesSoFar[id]}`).join(",")}|${isolated.join(",")}|${crews}`;
+    const key = `${feedAttackedSoFar.map((id) => `${id}@${feedAttackTimesSoFar[id]}`).join(",")}|${isolated.join(",")}|${bypasses.join(",")}|${crews}`;
     if (key === lastFeedAttackKeyRef.current) return;
     lastFeedAttackKeyRef.current = key;
 
@@ -116,21 +138,23 @@ export default function App() {
       return;
     }
     let cancelled = false;
-    simulate(feedAttackedSoFar, isolated, crews, feedAttackTimesSoFar).then((sim) => {
+    simulate(feedAttackedSoFar, isolated, crews, feedAttackTimesSoFar, bypasses).then((sim) => {
       if (cancelled) return;
       setResult(sim);
     });
     return () => { cancelled = true; };
-  }, [feedAttackedSoFar, feedAttackTimesSoFar, isolated, crews, feedReport]);
+  }, [feedAttackedSoFar, feedAttackTimesSoFar, isolated, bypasses, crews, feedReport]);
 
   function startFeedFromData(data) {
     lastFeedAttackKeyRef.current = "__reset__";
+    lastAutoPausedLineRef.current = -1;
     setFeedReport(data);
     setFeedCursor(0);
     setAttacked([]);
     setResult(null);
     setTime(0);
     setPlaying(false);
+    setMode("isolate"); // live feed drives attacks; operator is immediately ready to isolate live
     setFeedStreaming(true);
   }
 
@@ -161,8 +185,10 @@ export default function App() {
   function jumpToNextFeedAttack() {
     if (!feedReport) return;
     const next = (feedReport.detections || []).find((d) => d.line_no > feedCursor);
+    const target = next ? next.line_no : feedReport.lines.length;
+    lastAutoPausedLineRef.current = next ? next.line_no : -1;
     setFeedStreaming(false);
-    setFeedCursor(next ? next.line_no : feedReport.lines.length);
+    setFeedCursor(target);
   }
 
   function stopAndClearFeed() {
@@ -170,31 +196,70 @@ export default function App() {
     setFeedReport(null);
     setFeedCursor(0);
     lastFeedAttackKeyRef.current = "";
+    lastAutoPausedLineRef.current = -1;
   }
 
   const labels = useMemo(() => Object.fromEntries((graph?.nodes ?? []).map((n) => [n.id, n.label])), [graph]);
+  const nodeTypesById = useMemo(() => Object.fromEntries((graph?.nodes ?? []).map((n) => [n.id, n.type])), [graph]);
 
   function changed() { setResult(null); setPlaying(false); setTime(MAX_T); }
-  function toggle(list, setList, id) {
-    setList(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
-    changed();
+  function toggle(list, setList, otherList, setOtherList, id) {
+    if (list.includes(id)) {
+      setList(list.filter((x) => x !== id));
+    } else {
+      setList([...list, id]);
+      if (!feedReport && otherList.includes(id)) setOtherList(otherList.filter((x) => x !== id));
+    }
+    // During an active live stream, keep the current timeline & let the feed effect re-simulate smoothly in place!
+    if (!feedReport) changed();
   }
-  const onNodeClick = (_, node) =>
-    mode === "attack" ? toggle(attacked, setAttacked, node.id) : toggle(isolated, setIsolated, node.id);
+  const onNodeClick = (_, node) => {
+    if (nodeTypesById[node.id] === "service") return;
+    if (mode === "attack") toggle(attacked, setAttacked, isolated, setIsolated, node.id);
+    else toggle(isolated, setIsolated, attacked, setAttacked, node.id);
+  };
+
+  async function toggleBypass(id) {
+    const next = bypasses.includes(id) ? bypasses.filter((x) => x !== id) : [...bypasses, id];
+    setBypasses(next);
+    // If a manual scenario is active (non-feed), re-run immediately so the operator sees the bypass save neighborhoods live!
+    if (attacked.length && result && !feedReport) {
+      try {
+        const sim = await simulate(attacked, isolated, crews, {}, next);
+        setResult(sim);
+      } catch {
+        setBackendErr("Simulation request failed — check Backend on port 8000.");
+      }
+    }
+  }
 
   async function run() {
-    setResult(await simulate(attacked, isolated, crews));
-    setTime(0);
-    setPlaying(true);
+    try {
+      setResult(await simulate(attacked, isolated, crews, {}, bypasses));
+      setTime(0);
+      setPlaying(true);
+    } catch {
+      setBackendErr("Simulation request failed — check Backend on port 8000.");
+    }
   }
   function clear() {
     stopAndClearFeed();
     setAttacked([]);
     setIsolated([]);
+    setBypasses([]);
     changed();
   }
 
-  if (!graph) return <div className="loading">Loading digital twin… (is the backend running?)</div>;
+  if (backendErr && !graph) {
+    return (
+      <div className="loading" style={{ flexDirection: "column", gap: 12, textAlign: "center", padding: 24 }}>
+        <b className="red" style={{ fontSize: 18 }}>Backend Not Reachable</b>
+        <span>{backendErr}</span>
+        <button className="primary" onClick={() => window.location.reload()}>Retry</button>
+      </div>
+    );
+  }
+  if (!graph) return <div className="loading">Loading digital twin…</div>;
 
   const { pct } = impactAt(graph, result, time);
   const alert = !result ? "normal" : pct >= 50 ? "critical" : pct > 0 ? "warning" : "normal";
@@ -209,6 +274,8 @@ export default function App() {
     setStreaming: setFeedStreaming,
     speedMs: feedSpeedMs,
     setSpeedMs: setFeedSpeedMs,
+    autoPause: autoPauseOnAttack,
+    setAutoPause: setAutoPauseOnAttack,
     busy: feedBusy,
     err: feedErr,
     detectionsSoFar: feedDetectionsSoFar,
@@ -220,8 +287,8 @@ export default function App() {
   };
 
   const shared = {
-    graph, result, time, setTime, playing, setPlaying, attacked, isolated, mode, setMode,
-    crews, setCrews: (c) => { setCrews(c); changed(); }, onNodeClick, run, clear, labels, go: setPage,
+    graph, result, time, setTime, playing, setPlaying, attacked, isolated, bypasses, toggleBypass,
+    mode, setMode, crews, setCrews: (c) => { setCrews(c); if (!feedReport) changed(); }, onNodeClick, run, clear, labels, go: setPage,
     feed,
   };
 

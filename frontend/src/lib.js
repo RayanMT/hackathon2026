@@ -19,15 +19,21 @@ export const STATE = {
 export const MAX_T = 300; // minutes shown on the timeline (5 hours)
 
 export async function fetchGraph() {
-  return (await fetch("/api/graph")).json();
+  const r = await fetch("/api/graph");
+  if (!r.ok) throw new Error("Backend not reachable");
+  return r.json();
 }
 
-export async function simulate(attacked, isolated, crews, attackTimes = {}) {
+export async function simulate(attacked, isolated, crews, attackTimes = {}, manualBypasses = []) {
   const r = await fetch("/api/simulate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ attacked, isolated, crews, horizon: MAX_T, attack_times: attackTimes }),
+    body: JSON.stringify({
+      attacked, isolated, crews, horizon: MAX_T,
+      attack_times: attackTimes, manual_bypasses: manualBypasses,
+    }),
   });
+  if (!r.ok) throw new Error("Simulation failed");
   return r.json();
 }
 
