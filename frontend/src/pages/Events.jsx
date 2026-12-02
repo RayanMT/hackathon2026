@@ -1,3 +1,4 @@
+import Icon from "../components/Icon";
 import { STATE } from "../lib";
 
 export default function Events({ result, labels, time, go }) {
@@ -6,7 +7,7 @@ export default function Events({ result, labels, time, go }) {
       <div className="page">
         <h1>Event log</h1>
         <section className="card empty">
-          <div className="empty-icon">📋</div>
+          <div className="empty-icon"><Icon name="events" size={25} /></div>
           <p>Run a scenario on the <a onClick={() => go("twin")}>Digital Twin</a> page first.</p>
         </section>
       </div>

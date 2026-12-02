@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Icon from "../components/Icon";
 import { BYPASS_LABELS, MANUAL_BYPASSES, recommendWhatIf, simulate, TYPE } from "../lib";
 
 function sameSet(a = [], b = []) {
@@ -182,7 +183,7 @@ export default function WhatIf({
       <div className="page">
         <h1>What-If</h1>
         <section className="card empty">
-          <div className="empty-icon">🧪</div>
+          <div className="empty-icon"><Icon name="whatif" size={25} /></div>
           <p>
             First choose what is attacked on the <a onClick={() => go("twin")}>Digital Twin</a> or{" "}
             <a onClick={() => go("feed")}>Data Feed</a> page.

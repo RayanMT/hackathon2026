@@ -44,7 +44,7 @@ export default function FeedIngestPage({ result, labels, go, feed }) {
           </p>
         </div>
         {report && (
-          <div className="row">
+          <div className="row wrap">
             <button className="ghost" onClick={() => go("twin")}>
               Watch on Digital Twin -&gt;
             </button>
@@ -76,16 +76,11 @@ export default function FeedIngestPage({ result, labels, go, feed }) {
         <section className="card">
           <h3>2. Or Paste Custom Stream Lines</h3>
           <div className="row" style={{ alignItems: "stretch" }}>
-            <textarea
+            <textarea className="feed-input"
               value={rawText}
               onChange={(e) => setRawText(e.target.value)}
               rows={2}
               placeholder='{"ts":"14:11:30","source":"SCADA_MODBUS","asset":"plc_pump_ramot","pressure_bar":0.3,"status":"FORCED_STOP"}'
-              style={{
-                flex: 1, background: "#0b1325", color: "#e2e8f0",
-                border: "1px solid #1e293b", borderRadius: 8, padding: 8,
-                fontFamily: "ui-monospace, monospace", fontSize: 11.5,
-              }}
             />
             <button className="primary" disabled={busy || !rawText.trim()} onClick={() => loadText(rawText)}>
               Stream
@@ -99,7 +94,7 @@ export default function FeedIngestPage({ result, labels, go, feed }) {
           {/* Live Stream Player Controls */}
           <section className="card">
             <div className="row between wrap">
-              <div className="row">
+              <div className="row wrap">
                 <button
                   className="primary"
                   onClick={() => {
@@ -116,7 +111,7 @@ export default function FeedIngestPage({ result, labels, go, feed }) {
                   Reset (Line 0)
                 </button>
               </div>
-              <div className="row">
+              <div className="row wrap">
                 <span className="muted">Speed:</span>
                 {[
                   { label: "Slow (0.5x)", ms: 340 },
@@ -136,7 +131,7 @@ export default function FeedIngestPage({ result, labels, go, feed }) {
             </div>
 
             <div style={{ marginTop: 12 }}>
-              <div className="row between muted" style={{ marginBottom: 4 }}>
+              <div className="row between wrap muted" style={{ marginBottom: 4 }}>
                 <span className="mono">Stream Position: Line {cursor} / {totalLines}</span>
                 <span>Attacks Detected So Far: <b className={detectionsSoFar.length ? "red" : "green"}>{detectionsSoFar.length} / {totalAttacks}</b></span>
               </div>
@@ -182,8 +177,8 @@ export default function FeedIngestPage({ result, labels, go, feed }) {
               <div
                 ref={logBoxRef}
                 style={{
-                  height: 360, overflowY: "auto", background: "#070d1a",
-                  border: "1px solid #1e293b", borderRadius: 8, padding: 8,
+                  height: 360, overflowY: "auto", background: "var(--bg)",
+                  border: "1px solid var(--border)", borderRadius: 8, padding: 8,
                   fontFamily: "ui-monospace, monospace", fontSize: 11.5,
                 }}
               >
@@ -197,15 +192,15 @@ export default function FeedIngestPage({ result, labels, go, feed }) {
                     key={l.line_no}
                     style={{
                       display: "flex", gap: 8, padding: "4px 6px", borderRadius: 4, marginBottom: 2,
-                      background: l.is_attack ? "#450a0a" : "transparent",
+                      background: l.is_attack ? "var(--attack-panel)" : "transparent",
                       borderLeft: l.is_attack ? "3px solid #ef4444" : "3px solid #14532d",
-                      color: l.is_attack ? "#fecaca" : "#94a3b8",
+                      color: l.is_attack ? "var(--attack-text)" : "var(--muted)",
                     }}
                   >
-                    <span style={{ minWidth: 34, color: l.is_attack ? "#f87171" : "#475569" }}>L{l.line_no}</span>
-                    <span style={{ minWidth: 60, color: "#64748b" }}>{l.ts.replace("2026-12-01T", "").replace("Z", "")}</span>
-                    <span style={{ minWidth: 96, color: l.is_attack ? "#fca5a5" : "#38bdf8" }}>{l.source}</span>
-                    <span style={{ minWidth: 112, color: "#e2e8f0" }}>{l.asset}</span>
+                    <span style={{ minWidth: 34, color: l.is_attack ? "var(--attack-text)" : "var(--muted)" }}>L{l.line_no}</span>
+                    <span style={{ minWidth: 60, color: "var(--muted)" }}>{l.ts.replace("2026-12-01T", "").replace("Z", "")}</span>
+                    <span style={{ minWidth: 96, color: l.is_attack ? "var(--attack-text)" : "var(--ui-accent-text)" }}>{l.source}</span>
+                    <span style={{ minWidth: 112, color: "var(--text)" }}>{l.asset}</span>
                     <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={l.msg}>
                       {l.msg}
                     </span>
@@ -229,7 +224,7 @@ export default function FeedIngestPage({ result, labels, go, feed }) {
                     </div>
                     {detectionsSoFar.map((d) => (
                       <div key={d.line_no} style={{
-                        background: "#2a0a0a", border: "1px solid #7f1d1d", borderRadius: 6,
+                        background: "var(--attack-panel)", border: "1px solid #7f1d1d", borderRadius: 6,
                         padding: "6px 8px", marginBottom: 5, fontSize: 12,
                       }}>
                         <div className="row between">

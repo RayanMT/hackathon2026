@@ -128,7 +128,7 @@ export default function WaterTimeline({ sites, time, onPick, picked, onPress }) 
       <svg viewBox={`0 0 ${W} ${H}`} className="wt" role="img" aria-label="Timeline: when each place runs out of water and when help arrives">
         <defs>
           <pattern id="wt-half" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <rect width="3" height="6" fill="#0b1220" opacity="0.55" />
+            <rect width="3" height="6" fill="var(--bg)" opacity="0.55" />
           </pattern>
         </defs>
         {ticks.map((t) => (

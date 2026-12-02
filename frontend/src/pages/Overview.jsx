@@ -1,3 +1,4 @@
+import Icon from "../components/Icon";
 import { TYPE, STATE, impactAt } from "../lib";
 import ActionCards from "../components/ActionCards";
 
@@ -21,7 +22,7 @@ export default function Overview(props) {
           <p className="muted">Municipal water system – live status at T + {time} min</p>
         </div>
         <button className="primary" onClick={() => go("twin")}>
-          {result ? "Open digital twin →" : "▶ Start a scenario"}
+          {result ? "Open digital twin →" : <><Icon name="play" size={15} />Start a scenario</>}
         </button>
       </div>
 
@@ -64,7 +65,7 @@ export default function Overview(props) {
           <div className="type-grid">
             {counts.map(([k, c]) => (
               <div key={k} className="type-box" style={{ "--accent": TYPE[k].color }}>
-                <span>{TYPE[k].icon}</span><b>{c}</b><small>{TYPE[k].name}</small>
+                <Icon name={k} size={19} /><b>{c}</b><small>{TYPE[k].name}</small>
               </div>
             ))}
           </div>
@@ -72,7 +73,7 @@ export default function Overview(props) {
           {!result && <p className="muted">No active scenario. Go to the Digital Twin page, pick a component to attack, and press Run.</p>}
           {result && (
             <ol className="next">
-              {upcoming.length > 0 && <li>⚠️ <b>{upcoming[0].label}</b> fails in {result.status[upcoming[0].id].down_at - time} min. Act before then.</li>}
+              {upcoming.length > 0 && <li><Icon name="warning" size={15} /> <b>{upcoming[0].label}</b> fails in {result.status[upcoming[0].id].down_at - time} min. Act before then.</li>}
               <li>Check <a onClick={() => go("whatif")}>What-If</a> to find the best component to isolate.</li>
               <li>Follow the <a onClick={() => go("recovery")}>Recovery plan</a>: first job is <b>{graph.nodes.find((n) => n.id === R.plan[0]?.node)?.label ?? "–"}</b>.</li>
             </ol>

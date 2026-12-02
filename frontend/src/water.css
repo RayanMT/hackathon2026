@@ -10,19 +10,19 @@
 .wt { width: 100%; display: block; }
 .wt-name { fill: var(--text); font-size: 13px; }
 .wt-axis { fill: var(--muted); font-size: 11px; }
-.wt-grid { stroke: #1e293b; stroke-width: 1; }
+.wt-grid { stroke: var(--graph-grid); stroke-width: 1; }
 .wt-verdict { font-size: 12.5px; font-weight: 600; fill: var(--text); }
 .wt-row:hover .wt-hit { fill: rgba(148, 163, 184, 0.08); }
 .wt-now { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 3 3; }
 .wt-now-label { fill: var(--text); font-size: 11px; font-weight: 700; }
 .wt-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
 .wt-legend i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
-.wt-legend .half { background: repeating-linear-gradient(45deg, var(--st-warning) 0 3px, #0b1220 3px 6px); }
+.wt-legend .half { background: repeating-linear-gradient(45deg, var(--st-warning) 0 3px, var(--bg) 3px 6px); }
 .wt-bar-label { fill: #052e16; font-size: 11px; font-weight: 700; pointer-events: none; }
-.wt-tanker { fill: #38bdf8; stroke: #0b1220; stroke-width: 2; }
+.wt-tanker { fill: #38bdf8; stroke: var(--bg); stroke-width: 2; }
 .wt-legend .tanker { width: 10px; height: 10px; border-radius: 50%; background: #38bdf8; }
 .wt-pressed line { stroke: #e0e7ff; stroke-width: 2; }       /* the minute the operator pressed it */
-.wt-pressed circle { fill: #818cf8; stroke: #0b1220; stroke-width: 1; }
+.wt-pressed circle { fill: #818cf8; stroke: var(--bg); stroke-width: 1; }
 .wt-icon { vertical-align: -3px; margin-right: 5px; }
 .wt-press { cursor: pointer; }
 .wt-press:hover .wt-mark { fill: #14532d; }
@@ -33,8 +33,8 @@
 /* ---------- countdown cards on Overview ---------- */
 .act-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
 .act-card { background: var(--card); border: 1px solid var(--border); border-left: 6px solid var(--st-idle);
-  border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
-.act-card:hover { border-color: #334155; }
+  border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
+.act-card:hover { background: var(--surface); }
 .act-card.critical { border-left-color: var(--st-critical); }
 .act-card.warning { border-left-color: var(--st-warning); }
 .act-card.calm { border-left-color: var(--st-good); }
@@ -59,11 +59,18 @@
 .whatif .stepper button { min-width: 28px; }
 .whatif .hint a { cursor: pointer; }
 /* scenario clock control under the clock in the menu */
-.play-ctl { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+.play-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
 .play-ctl button { padding: 3px 8px; min-width: 0; font-size: 12px; }
-.play-ctl button.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.play-ctl button.on { background: var(--ui-accent); border-color: var(--ui-accent); color: var(--ui-accent-ink); }
 .play-unit { color: var(--muted); font-size: 11px; margin-left: 2px; }
 
 /* actions whose deadline already passed (shown when nothing is left to count down) */
 .act-card.passed { border-left-color: #475569; opacity: .75; cursor: pointer; }
 .act-card.passed .act-clock { color: var(--muted); font-size: 22px; }
+
+.water-page .wt { min-width: 520px; }
+.water-page .card:has(> .wt) { overflow-x: auto; }
+.wt-axis, .wt-now-label, .wt-verdict { font-variant-numeric: tabular-nums; }
+[data-theme="light"] .act-card.critical .act-clock { color: var(--red-text); }
+[data-theme="light"] .act-card.warning .act-clock { color: var(--warning-text); }
+[data-theme="light"] .chip.green { background: var(--success-panel); color: var(--green-text); }
