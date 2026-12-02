@@ -7,10 +7,20 @@ Model:
 2. IMPACT  - a node is DOWN if it is compromised, isolated, or loses its
              dependencies (normal node: any dependency down;
              redundant node: all dependencies down).
+             Sites with `has_tank=True` provide an on-site reservoir buffer.
 3. RESTORE - repair crews fix compromised/isolated nodes one by one,
              in the best order (most important services first, but a
              node can't come back before the things it depends on).
 Every step has a delay in minutes, so we get timelines.
+
+============================================================================
+EE_TEAM_HANDOFF (READ `backend/ELECTRICAL_TEAM_HANDOFF.md` FOR FULL GUIDE):
+To plug in Electrical & Hydraulic Engineering calculations, ONLY edit:
+  1. `ee_params` dicts inside `backend/seed.json` (data layer)
+  2. `tank_buffer_minutes()` below (delay when pump/power/tank fails)
+  3. `repair_duration_minutes()` below (optional startup/re-pressurization time)
+Do NOT rename node IDs or change the return schema of `simulate()`.
+============================================================================
 """
 import math
 import networkx as nx
@@ -24,16 +34,72 @@ REPAIR_MINUTES = {
 RECONNECT_MINUTES = 5  # isolated (not hacked) nodes just need reconnecting
 
 
+# === EE_TEAM_HOOK_1: HYDRAULIC & POWER AUTONOMY CALCULATION ===
+def tank_buffer_minutes(source_node: dict, target_node: dict, default_minutes: int) -> int:
+    """Compute delay (in minutes) from when `source_node` fails until `target_node` fails.
+
+    Where Electrical/Hydraulic Engineering team plugs in their physics formulas:
+    - `source_node["ee_params"]` contains all custom EE fields from `backend/seed.json`
+      (e.g. `power_kw`, `flow_m3h`, `capacity_m3`, `level_pct`, `demand_m3h`, `ups_minutes`).
+    - Target sites with on-site reservoirs (`has_tank == True`):
+        * `plc_pump_ramot`  -> `water_ramot`   (27,502 residents)
+        * `plc_pump_nw`     -> `water_nw`      (32,417 residents)
+        * `plc_pump_sw`     -> `water_sw`      (49,648 residents)
+        * `plc_treatment`   -> `water_quality` (201,176 residents)
+    - Power grid hook:
+        * `source_node["id"] == "power_substation"` -> `target_node["ee_params"].get("ups_minutes")`
+    """
+    ee = source_node.get("ee_params") or {}
+    target_ee = target_node.get("ee_params") or {}
+
+    # 1) Power outage -> if target site has a local UPS/generator backup, add UPS autonomy
+    if source_node.get("type") == "power" and target_ee.get("ups_minutes"):
+        return max(default_minutes, int(target_ee["ups_minutes"]))
+
+    # 2) On-site water tank -> compute drain time if EE team populated capacity_m3 & demand_m3h
+    if source_node.get("has_tank") and target_node.get("type") == "service":
+        cap = ee.get("capacity_m3")
+        level = ee.get("level_pct")
+        demand = ee.get("demand_m3h")
+        if cap and level and demand and demand > 0:
+            usable_m3 = float(cap) * (float(level) / 100.0)
+            return max(1, round((usable_m3 / float(demand)) * 60.0))
+        tank_min = int(source_node.get("tank_minutes") or 0)
+        if tank_min > 0:
+            return tank_min
+
+    # 3) Soroka tank: time comes from its own level, not from the fixed 120 in seed.json.
+    #    Do not add has_tank to water_tank: rule 2 would count the same water twice.
+    if target_node.get("id") == "water_tank":
+        cap, level, demand = (target_ee.get(k) for k in ("capacity_m3", "level_pct", "demand_m3h"))
+        if cap and level and demand:
+            return max(1, round(float(cap) * float(level) / 100.0 / float(demand) * 60.0))
+
+    return default_minutes
+
+
+# === EE_TEAM_HOOK_2: PHYSICAL STARTUP / RE-PRESSURIZATION TIME ===
+def repair_duration_minutes(node: dict, state: str) -> int:
+    """Repair / reconnection time including optional physical pump startup time from `ee_params`."""
+    base = RECONNECT_MINUTES if state == "isolated" else REPAIR_MINUTES.get(node["type"], 20)
+    startup = int((node.get("ee_params") or {}).get("startup_minutes") or 0)
+    return base + startup
+
+
 def build_graphs(graph):
     net = nx.Graph()
     dep = nx.DiGraph()  # edge depends_on -> node (failure flows this way)
+    nodes_by_id = {n["id"]: n for n in graph["nodes"]}
     for n in graph["nodes"]:
         net.add_node(n["id"])
         dep.add_node(n["id"])
     for l in graph["network_links"]:
         net.add_edge(l["a"], l["b"], minutes=l["minutes"])
     for d in graph["dependencies"]:
-        dep.add_edge(d["depends_on"], d["node"], minutes=d["minutes"])
+        src = nodes_by_id.get(d["depends_on"], {})
+        dst = nodes_by_id.get(d["node"], {})
+        delay = tank_buffer_minutes(src, dst, d["minutes"])
+        dep.add_edge(d["depends_on"], d["node"], minutes=delay)
     return net, dep
 
 
@@ -42,19 +108,51 @@ def combine(times, redundant):
     return max(times) if redundant else min(times)
 
 
+# Air-gapped mechanical/manual field bypasses (non-digital, immune to cyber attack!)
+# Constants aligned directly with Electrical Engineering team (`backend/water/step4_decisions.py`):
+VALVE_MINUTES = 15        # field crew travel + manual valve opening + 50% throttle
+CHLORINE_MANUAL_MINUTES = 45  # technician travel + analog/Mekorot manual chlorination
+HALF_DEMAND = 0.5         # 50% emergency water conservation regime
+
+# Realistic 1-to-1 cross-zone tie-in pipes verified against EE `flow_m3h` vs `0.5 * demand_m3h`:
+# Format: (donor_pump, donor_service, target_pump, target_service)
+MANUAL_BYPASS_LINKS = {
+    "valve_south_to_north": [
+        # Center (460 m3/h): own 50% (230) + Ramot 50% (160) = 390 <= 460 m3/h
+        ("plc_pump_center", "water_center", "plc_pump_ramot", "water_ramot"),
+        # SW (580 m3/h): own 50% (275) + NW Ashan 50% (190) = 465 <= 580 m3/h
+        ("plc_pump_sw", "water_sw", "plc_pump_nw", "water_nw"),
+    ],
+    "valve_north_to_south": [
+        # Dalet-Vav (480 m3/h): own 50% (242) + Center 50% (230) = 472 <= 480 m3/h
+        ("plc_pump_dv", "water_dv", "plc_pump_center", "water_center"),
+        # NW Ashan (400 m3/h): own 50% (190) + SE 50% (44.5) = 235 <= 400 m3/h
+        ("plc_pump_nw", "water_nw", "plc_pump_se", "water_se"),
+    ],
+}
+
+
 # ---------------------------------------------------------------- attack
-def simulate(graph, attacked, isolated=(), horizon=240, crews=2):
+def simulate(graph, attacked, isolated=(), horizon=300, crews=2, attack_times=None, manual_bypasses=()):
     attacked, isolated = set(attacked), set(isolated)
+    attack_times = attack_times or {}
+    manual_bypasses = set(manual_bypasses or ())
     net, dep = build_graphs(graph)
     nodes = {n["id"]: n for n in graph["nodes"]}
 
-    # 1) when is each node compromised (shortest path, isolated nodes removed)
-    open_net = net.subgraph([n for n in net.nodes if n not in isolated])
+    # 1) when is each node compromised (supports staggered attack start times on a real timeline!)
+    open_net = net.subgraph([n for n in net.nodes if n not in isolated]).copy()
     start = [a for a in attacked if a in open_net]
     compromised_at = {n: INF for n in nodes}
     if start:
-        for n, t in nx.multi_source_dijkstra_path_length(open_net, start, weight="minutes").items():
-            compromised_at[n] = t
+        origin = "__attack_origin__"
+        open_net.add_node(origin)
+        for a in start:
+            t0 = max(0, int(attack_times.get(a, 0)))
+            open_net.add_edge(origin, a, minutes=t0)
+        for n, t in nx.single_source_dijkstra_path_length(open_net, origin, weight="minutes").items():
+            if n != origin:
+                compromised_at[n] = t
 
     # 2) when does each node go down (follow dependencies until nothing changes)
     down_at = {n: 0 if n in isolated else compromised_at[n] for n in nodes}
@@ -72,8 +170,64 @@ def simulate(graph, attacked, isolated=(), horizon=240, crews=2):
                 down_at[n] = t
                 changed = True
 
-    # 3) status + timeline
-        # 3) status + timeline
+    # 2b) Evaluate realistic manual air-gapped bypasses (50% emergency flow + real crew travel times!)
+    bypass_active = {}
+    for bypass_id in manual_bypasses:
+        for donor_pump, donor_svc, target_pump, target_svc in MANUAL_BYPASS_LINKS.get(bypass_id, []):
+            if donor_pump not in nodes or target_pump not in nodes or target_svc not in nodes:
+                continue
+            # Only fires if target is actually failing AND donor pump is healthy (not hacked/unpowered)
+            if down_at[target_svc] == INF or down_at[donor_pump] < INF:
+                continue
+            donor_ee = nodes[donor_pump].get("ee_params") or {}
+            target_ee = nodes[target_pump].get("ee_params") or {}
+            cap_m3h = float(donor_ee.get("flow_m3h") or 0)
+            donor_dem = float(donor_ee.get("demand_m3h") or 0)
+            target_dem = float(target_ee.get("demand_m3h") or 0)
+            needed_m3h = (donor_dem + target_dem) * HALF_DEMAND
+            if cap_m3h > 0 and needed_m3h > cap_m3h:
+                continue  # physically impossible: exceeds donor pump capacity even at 50% demand!
+            fault_t = down_at[target_pump] if down_at[target_pump] < INF else 0
+            ready_at = fault_t + VALVE_MINUTES
+            # Crew must open valve at or before the tank/line runs dry
+            if ready_at <= down_at[target_svc]:
+                down_at[target_svc] = INF
+                info = {
+                    "bypass": bypass_id,
+                    "donor_pump": donor_pump,
+                    "donor_label": nodes[donor_pump]["label"],
+                    "fault_at": fault_t,
+                    "ready_at": ready_at,
+                    "regime": "50% emergency",
+                    "used_m3h": round(needed_m3h),
+                    "capacity_m3h": round(cap_m3h),
+                }
+                bypass_active[target_svc] = info
+                if donor_svc in nodes and donor_svc not in bypass_active:
+                    bypass_active[donor_svc] = {**info, "role": "donor_50pct"}
+
+    if "manual_chlorination" in manual_bypasses and "water_quality" in nodes and down_at["water_quality"] < INF:
+        fault_t = min(
+            down_at.get("plc_treatment", INF),
+            down_at.get("chlorine_sensor", INF),
+        )
+        if fault_t == INF:
+            fault_t = 0
+        ready_at = fault_t + CHLORINE_MANUAL_MINUTES
+        if ready_at <= down_at["water_quality"]:
+            down_at["water_quality"] = INF
+            bypass_active["water_quality"] = {
+                "bypass": "manual_chlorination",
+                "donor_pump": "manual_chlorination",
+                "donor_label": "Manual Analog Chlorination / Mekorot",
+                "fault_at": fault_t,
+                "ready_at": ready_at,
+                "regime": "manual dosing",
+                "used_m3h": 0,
+                "capacity_m3h": 0,
+            }
+
+    # 3) status + timeline (keep both down_at and compromised_at)
     status, events = {}, []
     for n in nodes:
         c, d = compromised_at[n], down_at[n]
@@ -110,6 +264,8 @@ def simulate(graph, attacked, isolated=(), horizon=240, crews=2):
         "impact_score": impact,  # % of weighted services lost
         "services_lost": [s["id"] for s in lost],
         "warnings": warnings,
+        "active_bypasses": sorted(manual_bypasses),
+        "bypass_effects": bypass_active,
         "restoration": restore(dep, nodes, status, crews),
     }
 
@@ -140,8 +296,7 @@ def restore(dep, nodes, status, crews=2):
         deps_ready = combine([up_at[p] for p in preds], nodes[n].get("redundant")) if preds else 0
 
         if n in to_fix:
-            minutes = RECONNECT_MINUTES if status[n]["state"] == "isolated" \
-                else REPAIR_MINUTES.get(nodes[n]["type"], 20)
+            minutes = repair_duration_minutes(nodes[n], status[n]["state"])
             crew = min(range(crews), key=lambda c: crew_free[c])
             start = max(crew_free[crew], deps_ready)
             end = start + minutes

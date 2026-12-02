@@ -24,6 +24,35 @@ const FOCUS_PRESETS = [
 
 const EXTRA_SERVICES = ["hospital_power", "remote_monitor", "resident_app", "billing_service"];
 
+const MANUAL_BYPASS_DEFS = [
+  {
+    id: "valve_south_to_north",
+    title: "Manual Pipe: South -> North (15m)",
+    desc: "50% emergency flow: Central->Ramot (390/460 m³/h) & SW->NW (465/580 m³/h)",
+    pipes: [
+      { from: "plc_pump_center", to: "plc_pump_ramot", svc: "water_ramot" },
+      { from: "plc_pump_sw", to: "plc_pump_nw", svc: "water_nw" },
+    ],
+  },
+  {
+    id: "valve_north_to_south",
+    title: "Manual Pipe: North -> South (15m)",
+    desc: "50% emergency flow: Dalet-Vav->Central (472/480 m³/h) & NW->SE (235/400 m³/h)",
+    pipes: [
+      { from: "plc_pump_dv", to: "plc_pump_center", svc: "water_center" },
+      { from: "plc_pump_nw", to: "plc_pump_se", svc: "water_se" },
+    ],
+  },
+  {
+    id: "manual_chlorination",
+    title: "Manual Chlorination / Mekorot (45m)",
+    desc: "Air-gapped analog dosing ready in 45m (within 90m treatment tank buffer)",
+    pipes: [
+      { from: "plc_treatment", to: "chlorine_sensor", svc: "water_quality" },
+    ],
+  },
+];
+
 // Exact Web Mercator (EPSG:3857) projection aligned pixel-for-pixel with beer_sheva_satellite.jpg
 function projectMercator([lon, lat]) {
   const n = 2 ** SAT.zoom;
@@ -62,15 +91,17 @@ function clampView(vx, vy, vw, vh) {
   };
 }
 
-function pinCode(nid) {
+function pinCode(nid, hasTank) {
   if (nid === "hospital_water") return "H";
-  if (nid.startsWith("plc_pump")) return "P";
+  if (nid.startsWith("plc_pump")) return hasTank ? "P+T" : "P";
   if (nid === "water_tank") return "T";
-  if (nid === "plc_treatment") return "TR";
+  if (nid === "plc_treatment") return hasTank ? "T+R" : "TR";
   if (nid === "chlorine_sensor") return "Cl";
   if (nid === "power_substation") return "E";
   if (nid === "backup_generator") return "G";
   if (nid === "scada_server") return "SC";
+  if (nid === "ot_switch_north") return "ON";
+  if (nid === "ot_switch_south") return "OS";
   if (nid === "ot_switch") return "OT";
   if (nid === "hmi") return "HM";
   if (nid === "core_switch") return "SW";
@@ -87,6 +118,7 @@ function zoneStatusAt(props, result, time) {
   const qualSt = stateAt(result, props.quality_service_id, time);
   const waterMeta = result.status?.[svcId];
   const qualMeta = result.status?.[props.quality_service_id];
+  const bp = result.bypass_effects?.[svcId];
 
   if (waterSt) {
     return {
@@ -103,25 +135,44 @@ function zoneStatusAt(props, result, time) {
     };
   }
 
+  // Active 50% emergency manual bypass (real 15m crew arrival time + EE hydraulic load!)
+  if (bp && time >= bp.fault_at) {
+    if (time < bp.ready_at) {
+      if (bp.role !== "donor_50pct") {
+        const wait = bp.ready_at - time;
+        return {
+          code: "warning",
+          label: `VALVE CREW (${wait}m)`,
+          detail: `Field crew opening manual tie valve at T+${bp.ready_at}m (${bp.donor_label})`,
+        };
+      }
+    } else {
+      const loadTxt = bp.capacity_m3h ? ` · ${bp.used_m3h}/${bp.capacity_m3h} m³/h` : "";
+      return {
+        code: "bypass",
+        label: bp.role === "donor_50pct" ? "SHARING 50%" : "EMERGENCY 50%",
+        detail:
+          bp.role === "donor_50pct"
+            ? `Conservation mode (50% demand) sharing supply via manual valve${loadTxt}`
+            : `Sustained at 50% via ${bp.donor_label} since T+${bp.ready_at}m${loadTxt}`,
+      };
+    }
+  }
+
   const pumpsBroken = props.redundant_water
     ? props.pump_nodes.every((pid) => stateAt(result, pid, time) !== null)
     : props.pump_nodes.some((pid) => stateAt(result, pid, time) !== null);
-  const treatmentBroken = props.treatment_nodes.some((tid) => stateAt(result, tid, time) !== null);
 
+  // Orange warning applies ONLY as a pre-warning before RED (water outage / tank draining), never before yellow
   if (waterMeta && waterMeta.state !== "ok" && waterMeta.down_at > time && pumpsBroken) {
     const minsLeft = waterMeta.down_at - time;
+    const hasTank = props.has_local_tank || props.zone === "hospital";
     return {
       code: "warning",
-      label: props.zone === "hospital" ? `TANK DRAINING (${minsLeft}m)` : `FAILING IN ${minsLeft}m`,
-      detail: `Local pump offline — loses water at T+${waterMeta.down_at}m`,
-    };
-  }
-  if (qualMeta && qualMeta.state !== "ok" && qualMeta.down_at > time && treatmentBroken) {
-    const minsLeft = qualMeta.down_at - time;
-    return {
-      code: "warning",
-      label: `QUALITY AT RISK (${minsLeft}m)`,
-      detail: `Treatment offline — water quality degrades at T+${qualMeta.down_at}m`,
+      label: hasTank ? `TANK DRAINING (${minsLeft}m)` : `FAILING IN ${minsLeft}m`,
+      detail: hasTank
+        ? `On-site reservoir buying time — empties at T+${waterMeta.down_at}m`
+        : `Direct-boost pump offline — loses water at T+${waterMeta.down_at}m`,
     };
   }
   return { code: "ok", label: "Normal", detail: "Water supply & quality normal" };
@@ -130,8 +181,8 @@ function zoneStatusAt(props, result, time) {
 export default function CityMapPage(props) {
   const {
     graph, result, time, setTime, playing, setPlaying,
-    attacked, isolated, mode, setMode,
-    onNodeClick, run, clear, labels,
+    attacked, isolated, bypasses = [], toggleBypass, mode, setMode,
+    onNodeClick, run, clear, labels, go, feed,
   } = props;
 
   const [hoveredId, setHoveredId] = useState(null);
@@ -444,6 +495,7 @@ export default function CityMapPage(props) {
               const dynOpacity =
                 st.code === "outage" ? z.impactOpacity
                 : st.code === "warning" ? z.impactOpacity * 0.85
+                : st.code === "bypass" ? 0.24
                 : st.code === "quality" ? 0.22
                 : undefined;
 
@@ -528,6 +580,28 @@ export default function CityMapPage(props) {
               );
             })}
 
+            {/* 4b. Active Manual Air-Gapped Mechanical Bypass Pipes (faint while crew en route, bright green once opened!) */}
+            {MANUAL_BYPASS_DEFS.filter((b) => bypasses.includes(b.id)).flatMap((b) =>
+              b.pipes.map((p, idx) => {
+                const a = facById[p.from];
+                const bPin = facById[p.to];
+                if (!a || !bPin) return null;
+                const eff = result?.bypass_effects?.[p.svc];
+                const activeNow = eff && time >= eff.ready_at;
+                return (
+                  <line
+                    key={`bp_${b.id}_${idx}`}
+                    x1={a.x} y1={a.y} x2={bPin.x} y2={bPin.y}
+                    style={{
+                      strokeWidth: (activeNow ? 5.8 : 3.2) * uiScale,
+                      opacity: activeNow ? 0.98 : 0.45,
+                    }}
+                    className="geo-link kind-bypass"
+                  />
+                );
+              })
+            )}
+
             {/* 5. Neighborhood Labels */}
             {showLabels && nhoodLabels.map((lbl) => (
               <text
@@ -559,10 +633,18 @@ export default function CityMapPage(props) {
                   onClick={(e) => {
                     e.stopPropagation();
                     if (didDragRef.current) return;
+                    if (f.props.type === "service") {
+                      // Clicking Soroka pin inspects the hospital polygon instead of falsely marking a service as HACKED
+                      setSelectedId("sa_634");
+                      return;
+                    }
                     onNodeClick(null, { id: nid });
                   }}
                 >
                   <title>{`${f.props.label_he} — ${f.props.role} (Click to ${mode})`}</title>
+                  {f.props.has_tank && (
+                    <circle r="22" fill="none" stroke="#06b6d4" strokeWidth="2.8" strokeDasharray="6 3" />
+                  )}
                   {(st === "compromised" || isAttacked) && (
                     <circle r="29" className="geo-pin-pulse" fill="none" stroke="#ef4444" strokeWidth="3.6" />
                   )}
@@ -573,7 +655,7 @@ export default function CityMapPage(props) {
                     strokeWidth={isAttacked || isIsolated ? 4.2 : 2.8}
                     strokeDasharray={isIsolated ? "6 3" : undefined}
                   />
-                  <text y="5" textAnchor="middle" className="geo-pin-code">{pinCode(nid)}</text>
+                  <text y="5" textAnchor="middle" className="geo-pin-code">{pinCode(nid, f.props.has_tank)}</text>
                   <rect x="-98" y="20" width="196" height="25" rx="6" fill="#070d1a" fillOpacity="0.9" stroke="#334155" strokeWidth="1.4" />
                   <text y="37" textAnchor="middle" className="geo-pin-label">
                     {labels[nid] || f.props.label_en}
@@ -584,13 +666,123 @@ export default function CityMapPage(props) {
           </svg>
         </div>
 
+        {/* Live Parallel Telemetry Stream Dock (synced with Data Feed page!) */}
+        {feed && (
+          <div className="geo-feed-dock">
+            {!feed.report ? (
+              <div className="row between wrap">
+                <span className="muted">
+                  <strong style={{ color: "#e2e8f0" }}>Live SCADA / SOC Stream:</strong> No feed running.
+                </span>
+                <div className="row">
+                  {feed.presets?.[0] && (
+                    <button
+                      className="primary"
+                      style={{ padding: "5px 12px", fontSize: 12 }}
+                      disabled={feed.busy}
+                      onClick={() => feed.loadPreset(feed.presets[0].name)}
+                    >
+                      Start Live Feed ({feed.presets[0].lines} lines)
+                    </button>
+                  )}
+                  <button className="ghost small" onClick={() => go("feed")}>
+                    Open Full Feed / Upload
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="row between wrap" style={{ gap: 8 }}>
+                  <div className="row" style={{ gap: 6 }}>
+                    <span className={"geo-live-dot" + (feed.streaming ? " on" : "")} />
+                    <strong style={{ fontSize: 12 }}>
+                      LIVE FEED · L{feed.cursor}/{feed.report.lines.length}
+                    </strong>
+                    <span className={feed.detectionsSoFar.length ? "red" : "green"} style={{ fontSize: 12, fontWeight: 700 }}>
+                      ({feed.detectionsSoFar.length}/{feed.report.detections.length} attacks)
+                    </span>
+                    <button
+                      className="primary"
+                      style={{ padding: "3px 10px", fontSize: 11.5 }}
+                      onClick={() => {
+                        if (feed.cursor >= feed.report.lines.length) feed.setCursor(0);
+                        feed.setStreaming(!feed.streaming);
+                      }}
+                    >
+                      {feed.streaming ? "Pause" : feed.cursor >= feed.report.lines.length ? "Replay" : "Play"}
+                    </button>
+                    <button
+                      className="ghost small"
+                      style={{ padding: "3px 8px", fontSize: 11.5 }}
+                      disabled={feed.cursor >= feed.report.lines.length}
+                      onClick={feed.jumpNext}
+                    >
+                      Next Attack -&gt;
+                    </button>
+                    <button
+                      className="ghost small"
+                      style={{ padding: "3px 8px", fontSize: 11.5 }}
+                      onClick={() => { feed.setStreaming(false); feed.setCursor(0); }}
+                    >
+                      Reset
+                    </button>
+                    {feed.setAutoPause && (
+                      <label
+                        className="geo-toggle"
+                        style={{ fontSize: 11.5, marginLeft: 4 }}
+                        title="Pause automatically when a new cyber attack hits so you can isolate and open manual bypasses live"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={!!feed.autoPause}
+                          onChange={(e) => feed.setAutoPause(e.target.checked)}
+                        />
+                        Auto-pause
+                      </label>
+                    )}
+                    {!feed.streaming && feed.cursor > 0 && feed.report.lines[feed.cursor - 1]?.is_attack && (
+                      <span
+                        className="chip red"
+                        style={{ fontSize: 11, padding: "2px 8px", fontWeight: 700 }}
+                      >
+                        ATTACK HIT — ISOLATE / BYPASS &amp; PLAY
+                      </span>
+                    )}
+                  </div>
+                  <div className="row" style={{ flex: 1, minWidth: 160, maxWidth: 300 }}>
+                    <input
+                      type="range"
+                      min="0"
+                      max={feed.report.lines.length}
+                      value={feed.cursor}
+                      onChange={(e) => { feed.setStreaming(false); feed.setCursor(+e.target.value); }}
+                    />
+                  </div>
+                </div>
+                <div className="geo-feed-lines">
+                  {feed.report.lines.slice(Math.max(0, feed.cursor - 3), feed.cursor).map((l) => (
+                    <div key={l.line_no} className={"geo-feed-line" + (l.is_attack ? " atk" : "")}>
+                      <span className="mono" style={{ minWidth: 32 }}>L{l.line_no}</span>
+                      <span className="mono" style={{ minWidth: 92, color: l.is_attack ? "#fca5a5" : "#38bdf8" }}>{l.source}</span>
+                      <span className="mono" style={{ minWidth: 108, color: "#e2e8f0" }}>{l.asset}</span>
+                      <span className="geo-feed-msg">{l.msg}</span>
+                    </div>
+                  ))}
+                  {feed.cursor === 0 && (
+                    <div className="muted" style={{ fontSize: 11.5 }}>Press Play or Next Attack to stream live telemetry onto the map.</div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
         <div className="legend">
           <span><i style={{ background: "#38bdf8" }} />Normal</span>
-          <span><i style={{ background: "#f97316" }} />Pressure dropping / tank draining</span>
+          <span><i style={{ background: "#10b981" }} />Emergency 50% (manual valve)</span>
+          <span><i style={{ background: "#f97316" }} />Tank draining / valve crew en route</span>
           <span><i style={{ background: "#eab308" }} />Water quality alert</span>
           <span><i style={{ background: "#ef4444" }} />Water outage</span>
-          <span className="legend-sep" />
-          <span className="muted">All 19 graph infrastructure nodes clickable · Scroll to zoom · Drag to pan</span>
         </div>
       </div>
 
@@ -613,7 +805,35 @@ export default function CityMapPage(props) {
           </div>
         </section>
 
-        {result && (
+        {/* Manual Air-Gapped Field Bypasses (Non-Digital Resilience) */}
+        {toggleBypass && (
+          <section className="card">
+            <h3>Manual Field Bypasses (Air-Gapped)</h3>
+            <div className="geo-bypass-list">
+              {MANUAL_BYPASS_DEFS.map((b) => {
+                const on = bypasses.includes(b.id);
+                return (
+                  <button
+                    key={b.id}
+                    className={"geo-bypass-btn" + (on ? " active" : "")}
+                    onClick={() => toggleBypass(b.id)}
+                    title={b.desc}
+                  >
+                    <div className="row between">
+                      <strong>{b.title}</strong>
+                      <span className="badge" style={{ background: on ? "#15803d" : "#334155" }}>
+                        {on ? "OPEN" : "CLOSED"}
+                      </span>
+                    </div>
+                    <div className="hint" style={{ textAlign: "left", marginTop: 2 }}>{b.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {(result || feed?.report) && (
           <section className="card">
             <div className="row between">
               <h3>Timeline (T + {time}m)</h3>
@@ -693,14 +913,19 @@ export default function CityMapPage(props) {
               </div>
               <div className="muted">{activeZone.props.neighborhood_en} · CBS Area #{activeZone.props.stat_area}</div>
               <div className="geo-metrics">
-                <div><span>Residents</span><b>{activeZone.props.population.toLocaleString()}</b></div>
+                <div><span>{activeZone.props.zone === "hospital" ? "Patients & Staff" : "Residents"}</span><b>{activeZone.props.population.toLocaleString()}</b></div>
                 <div><span>Children 0-17</span><b>{activeZone.props.children_0_17.toLocaleString()}</b></div>
                 <div><span>Elderly 65+</span><b>{activeZone.props.elderly_65_plus.toLocaleString()}</b></div>
                 <div><span>Fire Hydrants</span><b>{activeZone.props.fire_hydrants}</b></div>
               </div>
+              {activeZone.props.special_note && (
+                <div className="hint" style={{ color: "#7dd3fc", marginTop: 6 }}>{activeZone.props.special_note}</div>
+              )}
               <div className="hint" style={{ marginTop: 8 }}>
                 Fed by: <b>{activeZone.props.pump_nodes.map((id) => labels[id] || id).join(" + ")}</b>
-                {activeZone.props.redundant_water ? " (via 2h Water Tank)" : ""}
+                {activeZone.props.has_local_tank
+                  ? ` (On-site tank: +${activeZone.props.buffer_minutes}m buffer)`
+                  : " (Direct boost: 15m, no tank)"}
               </div>
               <div className="hint">{activeZoneStatus.detail}</div>
             </div>

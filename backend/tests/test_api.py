@@ -35,6 +35,8 @@ class AskApiTests(unittest.TestCase):
                     isolated=["core_switch"],
                     horizon=90,
                     crews=4,
+                    attack_times={"office_pc": 7},
+                    manual_bypasses=["north_valve"],
                     history=[{"role": "user", "content": "Hi"}],
                     anonymize_labels=True,
                     provider="groq",
@@ -48,7 +50,15 @@ class AskApiTests(unittest.TestCase):
         self.assertTrue(generate.call_args.kwargs["anonymize_labels"])
         self.assertEqual(generate.call_args.kwargs["provider"], "groq")
         self.assertEqual(generate.call_args.kwargs["simulation_result"], scenario)
-        simulate.assert_called_once_with(graph, ["office_pc"], ["core_switch"], 90, 4)
+        simulate.assert_called_once_with(
+            graph,
+            ["office_pc"],
+            ["core_switch"],
+            90,
+            4,
+            {"office_pc": 7},
+            ["north_valve"],
+        )
 
     def test_ask_surfaces_local_model_unavailable(self):
         graph = {"nodes": [], "network_links": [], "dependencies": []}
