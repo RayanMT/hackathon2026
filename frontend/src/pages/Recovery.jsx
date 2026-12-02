@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { RecoveryCurve, CrewGantt } from "../components/Charts";
+import WaterTimeline from "../components/WaterTimeline";
 import { planEnd } from "../lib";
 
 const PCT_PRESETS = [60, 80, 90, 100];
@@ -21,10 +22,46 @@ function pctAtTime(curve, targetMins) {
   return pct;
 }
 
-export default function Recovery({ result, labels, crews, applyCrews, go }) {
+// Water back on (EE water plan): the same stages and colors as the city map and the Water page
+function WaterBack({ result, labels, time, go }) {
+  const w = result.water;
+  if (!w || !w.sites.length) return null;
+  const back = w.restored ?? [];
+  return (
+    <section className="card">
+      <div className="row between">
+        <h3>Water back on: field plan (generators, technicians, manual pipes, grid repair)</h3>
+        <a onClick={() => go("water")}>why →</a>
+      </div>
+      <WaterTimeline sites={w.sites} time={time} />
+      {back.length > 0 && (
+        <table className="table" style={{ marginTop: 10 }}>
+          <thead><tr><th>Water back at</th><th>Place</th><th>Map until then</th><th>How</th></tr></thead>
+          <tbody>
+            {back.map((b) => {
+              const s = result.status[b.node];
+              const was = s && s.state !== "ok" && s.down_at <= b.at;
+              const lost = b.kind === "power" ? `down from T+${s?.down_at}` : `no water from T+${s?.down_at}`;
+              return (
+                <tr key={b.node} className={b.at > time ? "future" : ""}>
+                  <td className="mono">T + {b.at}m</td>
+                  <td><b>{labels[b.node]}</b></td>
+                  <td>{was ? lost : "tank was draining (back in time)"}</td>
+                  <td>{b.by}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      <p className="hint">The map turns each area green at that minute. The crew chart below is the cyber repair (cleaning the controllers).</p>
+    </section>
+  );
+}
+
+export default function Recovery({ result, labels, crews, applyCrews, go, time }) {
   const [targetPct, setTargetPct] = useState(80);
   const [targetMins, setTargetMins] = useState(90);
-
   if (!result) {
     return (
       <div className="page">
@@ -65,6 +102,8 @@ export default function Recovery({ result, labels, crews, applyCrews, go }) {
           <p className="muted">{R.crews} repair {R.crews === 1 ? "crew" : "crews"} · compromised nodes cleaned first to prevent re-infection, then isolated nodes reconnected</p>
         </div>
       </div>
+
+      <WaterBack result={result} labels={labels} time={time} go={go} />
 
       {/* Interactive Recovery Goal & Crew Recommendation */}
       <section className="card">

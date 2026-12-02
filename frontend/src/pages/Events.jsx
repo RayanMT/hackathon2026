@@ -17,7 +17,7 @@ export default function Events({ result, labels, time, go }) {
       <div className="page-head">
         <div>
           <h1>Event log</h1>
-          <p className="muted">Everything that happens if nobody reacts · faded rows are still in the future (T + {time} min)</p>
+          <p className="muted">Everything that fails if nobody reacts, and green "WATER BACK" rows from the EE water plan · faded rows are still in the future (T + {time} min)</p>
         </div>
       </div>
       <section className="card">

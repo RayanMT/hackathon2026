@@ -1,5 +1,3 @@
-import { useEffect, useState } from "react";
-import { fetchWaterFromMap, feedAttackTimes } from "../lib";
 import "../water.css";
 
 const RANK = ["1st priority", "2nd priority", "3rd priority"];
@@ -7,17 +5,9 @@ const RANK = ["1st priority", "2nd priority", "3rd priority"];
 // "What to do now": the 3 most important actions from the water engine, with a countdown.
 // The clock is the map's clock (playback slider / play button), so the countdown moves with it.
 // Order = importance (same as the Water page). Color = how much time is left.
-export default function ActionCards({ result, crews, time, attacked, isolated, bypasses = [], feed, go }) {
-  const [report, setReport] = useState(null);
-
-  useEffect(() => {
-    if (!result) { setReport(null); return; }
-    let old = false;    // keep showing the last report until the new one arrives (no blinking)
-    const scenario = { attacked, isolated, bypasses, attackTimes: feed?.report ? feedAttackTimes(feed) : {} };
-    fetchWaterFromMap(result, crews, scenario).then((r) => { if (!old) setReport(r); }).catch(() => {});
-    return () => { old = true; };
-  }, [result, crews]);
-
+// The water plan comes with the result (App.jsx), so the cards, the map and the Water page agree.
+export default function ActionCards({ result, time, go, toggleBypass, bypasses = [] }) {
+  const report = result?.water;
   if (!result || !report) return null;
   const actions = report.actions ?? [];
   if (actions.length === 0) {
@@ -51,7 +41,12 @@ export default function ActionCards({ result, crews, time, attacked, isolated, b
                 </span>
               </div>
               <span className="act-text">{a.text}</span>
-              <span className="act-place">{a.place} · by T+{a.by}</span>
+              <span className="act-place">{a.place} · by T+{a.by}
+                {a.manual && toggleBypass && !bypasses.includes(a.manual) && (
+                  <button className="primary small open-now" title="Same as the button on the Be'er Sheva Map"
+                    onClick={(e) => { e.stopPropagation(); toggleBypass(a.manual); }}>Open now</button>
+                )}
+              </span>
             </div>
           );
         })}

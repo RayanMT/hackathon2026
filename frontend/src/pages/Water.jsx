@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchWaterScenarios, fetchWaterScenario, fetchWaterFromMap, fetchWaterFeed, feedAttackTimes } from "../lib";
 import WaterTimeline from "../components/WaterTimeline";
+import ResourceWhatIf from "../components/ResourceWhatIf";
 import "../water.css";
 
 // The team's manual buttons on the Be'er Sheva Map
@@ -22,6 +23,7 @@ const CAUSE = {
   abnormal_current: "Abnormal current",
   sensor_lost: "Chlorine sensor is not reliable",
   marked: "Marked directly on the map",
+  tank_hacked: "The tank's controller was attacked (it can close the valve)",
   unknown: "Not clear, check on site",
 };
 
@@ -35,6 +37,7 @@ const POSSIBLE_REASONS = {
   mechanical_fault: ["Closed or stuck valve", "Broken pump or coupling", "Pump running without water"],
   sensor_lost: ["Sensor was attacked", "Lost communication", "Broken sensor"],
   marked: ["Closed valve", "Wrong level reading", "Real damage"],
+  tank_hacked: ["Outlet valve closed by the attacker", "Level sensor faked", "Drain valve opened"],
   unknown: ["More than one cause at the same time", "Wrong or missing measurement", "A fault that is not in our list"],
 };
 
@@ -74,7 +77,10 @@ function TankChart({ forecast, time }) {
   );
 }
 
-export default function Water({ attacked, isolated, bypasses = [], result, crews, time, labels, go, feed }) {
+export default function Water(props) {
+  const { attacked, isolated, bypasses = [], result, crews, time, labels, go, feed, toggleBypass } = props;
+  // open a manual pipe / chlorination from this page (same as its button on the Be'er Sheva Map)
+  const openNow = source => source === "map" && toggleBypass ? (valve) => { if (!bypasses.includes(valve)) toggleBypass(valve); } : undefined;
   const [scenarios, setScenarios] = useState([]);
   const [source, setSource] = useState("map"); // "map" or a scenario name
   const [report, setReport] = useState(null);
@@ -86,7 +92,9 @@ export default function Water({ attacked, isolated, bypasses = [], result, crews
 
   useEffect(() => {
     let old = false;
-    setReport(null); setError(false);
+    setError(false);
+    if (source === "map" && result?.water) { setReport(result.water); return; }    // the plan that is on the map
+    setReport(null);
     if (source === "map" && !result) return;
     const scenario = { attacked, isolated, bypasses, attackTimes: feed?.report ? feedAttackTimes(feed) : {} };
     const load = source === "map" ? fetchWaterFromMap(result, crews, scenario) : fetchWaterScenario(source);
@@ -104,7 +112,7 @@ export default function Water({ attacked, isolated, bypasses = [], result, crews
   }, [lines]);
 
   const sites = report?.sites ?? [];
-  const soroka = sites.find((s) => s.kind === "soroka");
+  const soroka = sites.find((s) => s.kind === "soroka" || s.kind === "tank_attack");
   // Soroka: when its tank is empty, and when the hospital itself has no water
   const sorokaRows = sites.filter((s) => s.hospital_at != null);
   const tankRows = sorokaRows.filter((s) => (s.node ?? s.id) === "water_tank");
@@ -153,10 +161,12 @@ export default function Water({ attacked, isolated, bypasses = [], result, crews
         </section>
       )}
 
+      {source === "map" && result?.water && <ResourceWhatIf {...props} />}
+
       {report && sites.length > 0 && (
         <section className="card">
           <h3>At a glance: who is OK and who is late</h3>
-          <WaterTimeline sites={sites} time={now} picked={S?.id} onPick={setPicked} />
+          <WaterTimeline sites={sites} time={now} picked={S?.id} onPick={setPicked} onPress={openNow(source)} />
         </section>
       )}
 
@@ -196,10 +206,19 @@ export default function Water({ attacked, isolated, bypasses = [], result, crews
                         <td><b>{s.name}</b></td>
                         <td className="mono">{T(s.fault)}</td>
                         <td className="mono">{until(s)}</td>
-                        <td className="mono">{T(s.ready)}</td>
-                        <td className={s.in_time ? "green" : "red"}>{s.kind === "check" ? "check" : s.margin === null ? "no fix" : `${s.margin} min`}</td>
+                        <td className="mono">{T(s.ready)}{s.job?.type === "manual" && !s.map_safe && s.job.late_press == null ? " if pressed" : ""}</td>
+                        {s.job?.type === "manual" && !s.map_safe && s.job.late_press == null
+                          ? <td className={now != null && now > s.empty - s.job.duration ? "red" : "orange"}>
+                              {now != null && now > s.empty - s.job.duration ? "missed, " : ""}by T+{s.empty - s.job.duration}
+                              {openNow(source) && <button className="ghost small open-now"
+                                onClick={(e) => { e.stopPropagation(); openNow(source)(s.job.manual); }}>
+                                {now != null && now > s.empty - s.job.duration ? "Open now (late)" : "Open now"}</button>}</td>
+                          : s.tankers?.spare && !s.in_time
+                            ? <td className="orange">covered by spare tankers</td>
+                            : <td className={s.in_time ? "green" : "red"}>{s.kind === "check" ? "check" : s.job?.late_press != null ? `pressed late T+${s.job.late_press}` : s.margin === null ? "no fix" : `${s.margin} min`}</td>}
                         <td className="mono">{s.reduction ? (s.reduction.start === s.fault ? `now (${T(s.fault)})` : T(s.reduction.start)) : "–"}</td>
-                        <td>{s.tankers ? `${s.tankers.count} from ${T(s.tankers.from)}` : "–"}</td>
+                        <td>{!s.tankers ? "–" : s.tankers.spare ? `spare at hospital, ${s.tankers.m3} m³ from ${T(s.tankers.from)}`
+                          : `${s.tankers.count}: order ${s.tankers.order_by <= s.fault ? "now" : "by " + T(s.tankers.order_by)}, arrive ${T(s.tankers.from)}`}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -226,7 +245,9 @@ export default function Water({ attacked, isolated, bypasses = [], result, crews
                       )}
                       <p className="hint">Calculated from the water balance, not measured.</p>
                     </>
-                  ) : <p className="muted">{S.kind === "treatment" ? "This place is about water quality, not volume." : S.kind === "check" ? "Not calculated: the real state is not known." : "No tank at this place."}</p>}
+                  ) : <p className="muted">{S.kind === "treatment" ? "This place is about water quality, not volume." : S.kind === "check" ? "Not calculated: the real state is not known."
+                    : S.kind === "tank_attack" ? `The water is still in the tank. The valve is closed until it is opened by hand (T+${S.ready}).`
+                    : "No tank at this place."}</p>}
                 </section>
               </div>
 

@@ -20,6 +20,9 @@ HALF = 0.5               # local reduction of demand
 LITERS_PER_PERSON = 15   # drinking water per day, from tankers
 TANKER_M3 = 15
 TANKER_HOURS = 4         # we plan tankers for 4 hours
+GRID_REPAIR_MINUTES = 240  # power company fixes the grid, from the moment the pump lost power
+TANKER_ARRIVAL_MINUTES = 60  # from ordering tankers until they arrive in a neighborhood
+# Soroka keeps spare tankers at the hospital: they start at once (example)
 CHART_MINUTES = 300
 
 SOROKA_TANK = "water_tank"
@@ -98,8 +101,8 @@ def find_checks(graph, marked):
             tankers = count_tankers(nodes[node]["ee_params"]["demand_m3h"] * TANKER_HOURS)
             row.update(hospital_at=minute + dep.edges[SOROKA_TANK, HOSPITAL]["minutes"],
                        advice="Send a person to check the valve and read the real level. "
-                              f"Prepare water tankers for the hospital: {tankers['m3']} m3 for {TANKER_HOURS} hours",
-                       tankers={**tankers, "from": minute},
+                              f"Use the hospital's spare tankers: {tankers['m3']} m3 for {TANKER_HOURS} hours",
+                       tankers={**tankers, "from": minute, "order_by": minute, "spare": True, "gap": 0},
                        why="The map counts the tank as empty at once. The real level is not known")
         else:
             row.update(advice="Send a person to check the site",
@@ -107,6 +110,43 @@ def find_checks(graph, marked):
                        why="A service was marked on the map, not equipment, so there is no pump to fix")
         checks.append(row)
     return checks
+
+
+def find_tank_attack(graph, marked):
+    """Soroka's tank itself was attacked. The team's map counts it as empty at once, but the water
+    is still in the tank: a hacked controller can close the outlet valve, it cannot take the water away.
+    A technician opens the valve by hand (the attacker cannot close a hand wheel).
+    Until then the hospital uses its spare tankers (they wait at the hospital, example)."""
+    if SOROKA_TANK not in marked:
+        return None
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    _, dep = build_graphs(graph)
+    minute = marked[SOROKA_TANK]
+    return {"id": f"{SOROKA_TANK}_attack", "node": SOROKA_TANK, "name": f"{nodes[SOROKA_TANK]['label']} (hacked)",
+            "kind": "tank_attack", "pumps": [], "fault": minute, "empty": minute, "cause": "tank_hacked",
+            "hospital_at": minute + dep.edges[SOROKA_TANK, HOSPITAL]["minutes"],
+            "criticality": nodes[HOSPITAL]["criticality"], "params": nodes[SOROKA_TANK]["ee_params"],
+            "population": None}
+
+
+def decide_tank_attack(site):
+    job, dry = site["job"], site["hospital_at"]
+    ready = job["ready"]
+    site.update(ready=ready, margin=dry - ready, in_time=dry - ready >= SAFETY, reduction=None, tankers=None,
+                minutes_left=dry - site["fault"], send_by=None, forecast=None)
+    parts = [f"{job['action']}, ready T+{ready}"]
+    why = [f"The map counts the tank as empty at T+{site['empty']}. The hospital has water in its pipes until T+{dry}",
+           "The water is still in the tank: a hacked controller can close the valve, not take the water away",
+           "A valve can be opened by hand, and the attacker cannot close a hand wheel",
+           f"Team {job['team']} leaves T+{job['leave']}, the valve is open at T+{ready}"]
+    if not site["in_time"]:
+        need = count_tankers((ready + SAFETY - dry) / 60 * site["params"]["demand_m3h"])
+        site["tankers"] = tankers_for(site, need, dry, spare=True)
+        parts.append(f"Use the hospital's spare tankers from T+{dry}: {need['m3']} m3")
+        why.append("Spare tankers wait at the hospital, so they start at once (example)")
+    site["advice"] = ". ".join(parts)
+    site["why"] = why
+    return site
 
 
 def find_soroka_risk(graph, stops):
@@ -149,6 +189,13 @@ def generator_options(params):
     return [(name, power * START_MARGIN, startup) for name, power, startup in units]
 
 
+def grid_job(pump, call, params, label):
+    """The power company repairs the grid. We do not control it; it is the last fallback."""
+    minutes = GRID_REPAIR_MINUTES + params.get("startup_minutes", 0)
+    return {"pump": pump, "action": f"Power company repairs the grid ({label})", "type": "grid",
+            "leave": call, "duration": minutes, "ready": call + minutes}
+
+
 def make_job(pump, stops, nodes, state):
     """Try to send a technician or a generator to one pump. Returns (job or None, options)."""
     _, cause, call = stops[pump]    # call = first minute we can send help
@@ -157,6 +204,7 @@ def make_job(pump, stops, nodes, state):
     options = []
 
     if cause in NO_POWER:
+        generator = None
         for unit, needed, startup in generator_options(params):
             action = f"Generator to {label}, {unit}"
             if needed > GENERATOR_POWER:
@@ -169,9 +217,14 @@ def make_job(pump, stops, nodes, state):
                 ready = call + GENERATOR_MINUTES + startup
                 options.append({"action": action, "possible": True, "ready": ready,
                                 "reason": f"needs {needed:.0f} kW of {GENERATOR_POWER} kW"})
-                job = {"pump": pump, "action": action, "type": "generator", "unit": unit,
-                       "leave": call, "duration": GENERATOR_MINUTES + startup, "ready": ready}
-                return job, options
+                generator = {"pump": pump, "action": action, "type": "generator", "unit": unit,
+                             "leave": call, "duration": GENERATOR_MINUTES + startup, "ready": ready}
+                break
+        grid = grid_job(pump, call, params, label)
+        options.append({"action": grid["action"], "possible": True, "ready": grid["ready"],
+                        "reason": f"example: power back {GRID_REPAIR_MINUTES} min after the outage; "
+                                  "no team or generator needed, but we cannot speed it up"})
+        return (generator if generator and generator["ready"] <= grid["ready"] else grid), options
     elif cause in TECHNICIAN_JOBS:
         text, minutes = TECHNICIAN_JOBS[cause]
         startup = params.get("startup_minutes", 0)
@@ -233,15 +286,26 @@ def manual_options(site, stops, nodes, healthy, chlorine_at, can_save=None):
     return out
 
 
-def assign_jobs(sites, stops, nodes, crews, healthy=None, chlorine_at=None, can_save=None):
+def assign_jobs(sites, stops, nodes, crews, healthy=None, chlorine_at=None, can_save=None,
+                generators=GENERATORS, pressed=None):
     """Give each place the best job that is still free, in order of priority.
     Manual help (pipe, chlorination) comes first: it is fast and needs no team or generator."""
-    state = {"generators": GENERATORS, "teams": [0] * max(1, crews)}
+    state = {"generators": generators, "teams": [0] * max(1, crews)}
     if healthy is None:    # prepared scenarios: every pump that did not stop works
         healthy = {n for n in nodes if n not in stops}
     jobs = {}    # pump -> job, a pump is fixed only once
     for site in sites:
         site["options"] = []
+        if site["kind"] == "tank_attack":    # a technician opens Soroka's tank valve by hand
+            team = min(range(len(state["teams"])), key=lambda i: state["teams"][i])
+            leave = max(state["teams"][team], site["fault"])
+            site["job"] = {"pump": SOROKA_TANK, "action": "Technician opens Soroka's tank outlet valve by hand",
+                           "type": "technician", "team": team + 1, "leave": leave,
+                           "duration": TECHNICIAN_MINUTES, "ready": leave + TECHNICIAN_MINUTES}
+            state["teams"][team] = site["job"]["ready"]
+            site["options"] = [{"action": site["job"]["action"], "possible": True, "ready": site["job"]["ready"],
+                                "reason": f"team {team + 1} leaves at T+{leave}"}]
+            continue
         done = [jobs[p] for p in site["pumps"] if p in jobs]
         if site.get("map_safe"):    # the operator already opened it on the map
             job = dict(site["map_safe"])
@@ -254,8 +318,18 @@ def assign_jobs(sites, stops, nodes, crews, healthy=None, chlorine_at=None, can_
             ready_jobs = [job for _, job in manual if job]
             if ready_jobs:
                 job = min(ready_jobs, key=lambda j: j["ready"])
+                if job["manual"] in (pressed or {}):    # pressed, but the map did not save it: pressed too late
+                    at = pressed[job["manual"]]
+                    at = job["leave"] if at is None else max(job["leave"], at)
+                    job = {**job, "late_press": at, "leave": at, "ready": at + job["duration"]}
                 jobs[job["pump"]] = job
                 done = [job]
+                pump = site["pumps"][0]
+                if stops[pump][1] in NO_POWER:    # if nobody presses it, the grid still comes back later
+                    site["fallback"] = grid_job(pump, stops[pump][2], nodes[pump]["ee_params"], nodes[pump]["label"])
+                    site["options"].append({"action": site["fallback"]["action"], "possible": True,
+                                            "ready": site["fallback"]["ready"],
+                                            "reason": "if the manual help is not used"})
         if done and not site["options"]:
             site["options"] = [{"action": done[0]["action"], "possible": True,
                                 "ready": done[0]["ready"], "reason": "already sent"}]
@@ -272,12 +346,12 @@ def assign_jobs(sites, stops, nodes, crews, healthy=None, chlorine_at=None, can_
                 done = [job]
                 if job["type"] == "generator":
                     state["generators"] -= 1
-                else:
+                elif job["type"] == "technician":
                     state["teams"][job["team"] - 1] = job["ready"]
         site["job"] = done[0] if done else None
         if done:    # explain the cause of the pump we fix
             site["cause"] = stops[done[0]["pump"]][1]
-    return {"generators_used": GENERATORS - state["generators"], "generators": GENERATORS,
+    return {"generators_used": generators - state["generators"], "generators": generators,
             "teams": len(state["teams"])}
 
 
@@ -302,6 +376,28 @@ def count_tankers(m3):
 
 def drinking_water(population):
     return count_tankers(population * LITERS_PER_PERSON / 1000 * TANKER_HOURS / 24)
+
+
+def tankers_for(site, amount, needed_from, spare=False):
+    """Tankers with the time it takes to bring them. Ordered at the fault at the earliest.
+    Soroka keeps spare tankers at the hospital, so they start at once (example).
+    gap = minutes with no water at all, between the tap going dry and the tankers arriving."""
+    if spare:
+        return {**amount, "from": needed_from, "order_by": needed_from, "spare": True, "gap": 0}
+    arrive = max(needed_from, site["fault"] + TANKER_ARRIVAL_MINUTES)
+    return {**amount, "from": arrive, "order_by": max(site["fault"], needed_from - TANKER_ARRIVAL_MINUTES),
+            "spare": False, "gap": arrive - needed_from}
+
+
+def tanker_words(site, why):
+    """One line for the advice, and the gap (if any) for the Why list."""
+    t = site["tankers"]
+    if t["gap"] > 0:
+        why.append(f"Tankers need {TANKER_ARRIVAL_MINUTES} min to arrive: no water at all "
+                   f"from T+{t['from'] - t['gap']} to T+{t['from']}")
+    if t["order_by"] <= site["fault"]:
+        return f"Order {t['count']} water tankers now (arrive T+{t['from']})"
+    return f"Order {t['count']} water tankers by T+{t['order_by']} (arrive T+{t['from']})"
 
 
 def forecast(site, with_plan):
@@ -331,26 +427,37 @@ def decide_check(site):
 def decide_manual(site, job, why, parts):
     """Advice when a manual pipe or manual chlorination saves the place."""
     open_now = site.get("map_safe") is not None
+    late = job.get("late_press")    # pressed, but after the last good minute
     pipe = job["donor"] is not None
+    press_by = site["empty"] - job["duration"]
     if open_now:
         parts[0] = f"{MANUAL_NAMES[job['manual']]} is open on the map, ready T+{job['ready']}"
         why.append("The map counts this place as safe because of it")
+    elif late is not None:
+        parts[0] = f"{MANUAL_NAMES[job['manual']]} pressed late (T+{late}): water back T+{job['ready']}"
+        why.append(f"It had to be pressed by T+{press_by}. Pressed late, it cannot stop the outage, "
+                   "it only brings the water back later")
     else:
         parts[0] += f", ready T+{job['ready']}"
-        why.append(f"Press it before T+{site['empty'] - job['duration']}, so it is ready in time")
+        why.append(f"Press it by T+{press_by}, so it is ready before the water runs out")
+    if site.get("fallback") and not open_now:
+        why.append(f"Without it, the water comes back only with the grid at T+{site['fallback']['ready']}")
     if pipe:
         parts.append("Both areas go to half demand")
         why.append("The pipe is not digital, so the attacker cannot close it")
     else:
         parts.append("Take water samples to confirm")
     parts.append("Repair the pump later" if pipe else "Repair the treatment plant later")
-    if site["kind"] == "direct" and site["margin"] < SAFETY and not open_now:
-        site["tankers"] = {**drinking_water(site["population"]), "from": site["empty"]}
-        parts.append(f"Backup: {site['tankers']['count']} water tankers from T+{site['empty']} if it is late")
-        why.append(f"No tank here, so the pipe is ready only {site['margin']} min before the water stops")
+    if site["kind"] in ("direct", "tank") and site["margin"] < SAFETY and not open_now and pipe:
+        site["tankers"] = tankers_for(site, drinking_water(site["population"]), site["empty"])
+        parts.append("Backup: " + tanker_words(site, why))
+        if late is None:
+            why.append(f"The pipe is ready only {site['margin']} min before the water stops")
 
 
 def decide_site(site, manual):
+    if site["kind"] == "tank_attack":
+        return decide_tank_attack(site)
     job, empty, kind = site["job"], site["empty"], site["kind"]
     ready = job["ready"] if job else None
     margin = empty - ready if job else None
@@ -386,8 +493,8 @@ def decide_site(site, manual):
         if not in_time:
             until = ready + SAFETY if job else empty + TANKER_HOURS * 60
             missing = (until - empty) / 60 * site["params"]["demand_m3h"]
-            site["tankers"] = {**count_tankers(missing), "from": empty}
-            parts.append(f"Water tankers to the hospital before T+{empty}: {site['tankers']['m3']} m3")
+            site["tankers"] = tankers_for(site, count_tankers(missing), empty, spare=True)
+            parts.append(f"Use the hospital's spare tankers from T+{empty}: {site['tankers']['m3']} m3")
         if job:
             why.append("When the pump is back: Soroka first, the neighborhood of that pump gets half")
     elif kind == "tank" and not in_time:
@@ -397,11 +504,11 @@ def decide_site(site, manual):
         why.append(f"Closing the valves takes {VALVE_MINUTES} min. "
                    f"With half demand the water lasts until T+{cut['lasts_until']}")
         if job is None or cut["lasts_until"] < ready + SAFETY:
-            site["tankers"] = {**drinking_water(site["population"]), "from": cut["lasts_until"]}
-            parts.append(f"Water tankers from T+{cut['lasts_until']}")
+            site["tankers"] = tankers_for(site, drinking_water(site["population"]), cut["lasts_until"])
+            parts.append(tanker_words(site, why))
     elif kind == "direct":
-        site["tankers"] = {**drinking_water(site["population"]), "from": empty}
-        parts.append(f"Water tankers from T+{empty}: {site['tankers']['count']} for {TANKER_HOURS} hours")
+        site["tankers"] = tankers_for(site, drinking_water(site["population"]), empty)
+        parts.append(tanker_words(site, why))
         if margin is None or margin < 0:
             why.append("Nobody can fix it before the water stops")
     elif kind == "treatment":
@@ -453,9 +560,10 @@ def make_actions(sites):
         job = s.get("job")
         if s["kind"] == "check":
             add(s, f"Send a person to check: {s['name'].replace(' (check)', '')}", s["fault"])
-        elif job and job["type"] == "manual" and s.get("map_safe") is None:
+        elif job and job["type"] == "manual" and s.get("map_safe") is None and job.get("late_press") is None:
             add(s, f"Press '{MANUAL_NAMES[job['manual']]}' on the map", s["empty"] - job["duration"])
-        elif job and job["type"] != "manual" and job["pump"] not in sent:    # one line per team or generator
+            actions[-1]["manual"] = job["manual"]    # the card can open it with one click
+        elif job and job["type"] not in ("manual", "grid") and job["pump"] not in sent:    # one line per team / generator
             sent.add(job["pump"])
             if s["kind"] == "soroka":
                 who = "generator" if job["type"] == "generator" else "technician"
@@ -465,8 +573,11 @@ def make_actions(sites):
         if s["reduction"]:
             add(s, f"Half demand in {s['name']}", s["reduction"]["start"])
         if s["tankers"]:
-            amount = f"{s['tankers']['m3']} m3" if s["kind"] in ("soroka", "check") else f"{s['tankers']['count']}"
-            add(s, f"Water tankers to {s['name']}: {amount}", s["tankers"]["from"])
+            t = s["tankers"]
+            if t["spare"]:    # waiting at the hospital: use them when the water stops
+                add(s, f"Use the hospital's spare tankers: {t['m3']} m3", t["from"])
+            else:             # they take time to arrive: the deadline is when to ORDER them
+                add(s, f"Order {t['count']} water tankers for {s['name']} (arrive T+{t['from']})", t["order_by"])
         if s["kind"] == "treatment" and not s["in_time"] and not (job and job["type"] == "manual"):
             add(s, "Warn residents: water quality", s["empty"])
     first = {}    # one button can help two places: keep the line with the earliest deadline
@@ -475,11 +586,61 @@ def make_actions(sites):
     return sorted(first.values(), key=lambda a: (a["priority"], a["by"]))
 
 
+def water_back(sites, marked):
+    """When the water comes back on the map: the fix of our plan is ready (technician, generator,
+    or the grid). A manual pipe is drawn by the team's map itself once it is pressed; if it is not
+    pressed, the grid fallback still brings the water back. A check is not a fix, and a place that
+    was marked directly on the map stays as the map shows it."""
+    back = {}
+    def add(node, at, by):
+        if node in marked or at > CHART_MINUTES:
+            return
+        if node not in back or at < back[node]["at"]:
+            back[node] = {"node": node, "at": at, "by": by}
+    for s in sites:
+        job = s.get("job")
+        if job and job["type"] == "manual" and not s.get("map_safe"):
+            # not open on the map: water comes back when it is pressed (late) or with the grid
+            ways = [j for j in (job if job.get("late_press") is not None else None, s.get("fallback")) if j]
+            job = min(ways, key=lambda j: j["ready"]) if ways else None
+        if s["kind"] == "check" or not job or (job["type"] == "manual" and job.get("late_press") is None):
+            continue
+        if s["kind"] == "treatment" and CHLORINE in marked:    # quality also needs the sensor
+            continue
+        if s["kind"] == "tank_attack":    # handled below: the valve must be open AND the tank must have water
+            continue
+        add(s["id"], job["ready"], job["action"])
+        if s["kind"] == "soroka":
+            add(HOSPITAL, job["ready"], job["action"])
+
+    tank = next((s for s in sites if s["kind"] == "tank_attack"), None)
+    if tank:
+        # the hacked tank gives water again when its valve is opened by hand. If both of Soroka's
+        # pumps also stopped, the tank still has water until it runs dry; only if their fix is late
+        # does the hospital wait for the pumps too.
+        pumps = next((s for s in sites if s["kind"] == "soroka"), None)
+        at = tank["job"]["ready"]
+        if pumps and not pumps["in_time"]:
+            at = max(at, pumps["ready"] if pumps["ready"] is not None else CHART_MINUTES + 1)
+        if at <= CHART_MINUTES:
+            for node in (SOROKA_TANK, HOSPITAL):
+                if node == HOSPITAL and HOSPITAL in marked:    # the hospital service itself was marked
+                    continue
+                back[node] = {"node": node, "at": at, "by": tank["job"]["action"]}
+    return sorted(back.values(), key=lambda b: b["at"])
+
+
 def make_plan(graph, stops, crews=2, manual=(), marked=None, healthy=None, chlorine_at=None, saved=None,
-              can_save=None):
-    """saved = {service: what the team's simulate() opened} (manual pipes / chlorination on the map)."""
+              can_save=None, generators=GENERATORS, pressed=None):
+    """saved = {service: what the team's simulate() opened} (manual pipes / chlorination on the map).
+    pressed = {bypass: minute it was pressed} for the ones that are on (None = in time)."""
     nodes = {n["id"]: n for n in graph["nodes"]}
-    broken = sorted(find_sites(graph, stops), key=priority)
+    marked = marked or {}
+    broken = find_sites(graph, stops)
+    tank = find_tank_attack(graph, marked)    # Soroka's tank itself was attacked: it gets a technician
+    if tank:
+        broken.append(tank)
+    broken.sort(key=priority)
     for site in broken:
         info = (saved or {}).get(site["id"])
         if info and site["kind"] != "soroka":
@@ -488,11 +649,11 @@ def make_plan(graph, stops, crews=2, manual=(), marked=None, healthy=None, chlor
                                 "type": "manual", "manual": info["bypass"], "donor": donor,
                                 "leave": info["fault_at"], "duration": info["ready_at"] - info["fault_at"],
                                 "ready": info["ready_at"]}
-    resources = assign_jobs(broken, stops, nodes, crews, healthy, chlorine_at, can_save)
+    resources = assign_jobs(broken, stops, nodes, crews, healthy, chlorine_at, can_save, generators, pressed)
     for site in broken:
         decide_site(site, manual)
         del site["params"]
-    checks = find_checks(graph, marked or {})
+    checks = find_checks(graph, {n: m for n, m in marked.items() if n != SOROKA_TANK})
     for site in checks:
         decide_check(site)
         if site["node"] == CHLORINE and QUALITY in (saved or {}):
@@ -503,4 +664,4 @@ def make_plan(graph, stops, crews=2, manual=(), marked=None, healthy=None, chlor
     for rank, site in enumerate(sites, start=1):
         site["priority"] = rank
     return {"sites": sites, "resources": resources, "soroka_risk": find_soroka_risk(graph, stops),
-            "actions": make_actions(sites)}
+            "actions": make_actions(sites), "restored": water_back(sites, marked)}

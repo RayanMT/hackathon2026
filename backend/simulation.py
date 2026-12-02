@@ -133,10 +133,15 @@ MANUAL_BYPASS_LINKS = {
 
 
 # ---------------------------------------------------------------- attack
-def simulate(graph, attacked, isolated=(), horizon=300, crews=2, attack_times=None, manual_bypasses=()):
+def simulate(graph, attacked, isolated=(), horizon=300, crews=2, attack_times=None, manual_bypasses=(),
+             bypass_times=None):
     attacked, isolated = set(attacked), set(isolated)
     attack_times = attack_times or {}
     manual_bypasses = set(manual_bypasses or ())
+    # EE team: the minute the operator pressed each manual bypass. The crew starts then,
+    # not before the fault. Not given = pressed in time (the old behavior).
+    bypass_times = bypass_times or {}
+    start_at = lambda bypass_id, fault_t: max(fault_t, int(bypass_times.get(bypass_id, fault_t)))
     net, dep = build_graphs(graph)
     nodes = {n["id"]: n for n in graph["nodes"]}
 
@@ -188,7 +193,7 @@ def simulate(graph, attacked, isolated=(), horizon=300, crews=2, attack_times=No
             if cap_m3h > 0 and needed_m3h > cap_m3h:
                 continue  # physically impossible: exceeds donor pump capacity even at 50% demand!
             fault_t = down_at[target_pump] if down_at[target_pump] < INF else 0
-            ready_at = fault_t + VALVE_MINUTES
+            ready_at = start_at(bypass_id, fault_t) + VALVE_MINUTES
             # Crew must open valve at or before the tank/line runs dry
             if ready_at <= down_at[target_svc]:
                 down_at[target_svc] = INF
@@ -213,7 +218,7 @@ def simulate(graph, attacked, isolated=(), horizon=300, crews=2, attack_times=No
         )
         if fault_t == INF:
             fault_t = 0
-        ready_at = fault_t + CHLORINE_MANUAL_MINUTES
+        ready_at = start_at("manual_chlorination", fault_t) + CHLORINE_MANUAL_MINUTES
         if ready_at <= down_at["water_quality"]:
             down_at["water_quality"] = INF
             bypass_active["water_quality"] = {

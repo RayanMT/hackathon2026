@@ -120,6 +120,26 @@ function zoneStatusAt(props, result, time) {
   const qualMeta = result.status?.[props.quality_service_id];
   const bp = result.bypass_effects?.[svcId];
 
+  // Water back on: the EE water plan's fix is ready (generator / technician), the area turns green.
+  // If the water quality is still not guaranteed, the area stays yellow with a green edge.
+  if (waterMeta?.restored_at != null && time >= waterMeta.restored_at) {
+    const wasDry = waterMeta.down_at <= waterMeta.restored_at;
+    const how = `${wasDry ? "Water back" : "Pump back before the tank ran dry"} at T+${waterMeta.restored_at}m: ${waterMeta.restored_by}`;
+    if (qualSt) {
+      return { code: "quality", restored: true, label: "WATER BACK · QUALITY ALERT",
+               detail: `${how}. Treatment / chlorination still offline since T+${qualMeta?.down_at ?? time}m` };
+    }
+    return { code: "restored", label: wasDry ? "WATER BACK" : "PUMP BACK IN TIME", detail: how };
+  }
+
+  // Tap is dry, but the EE plan's water tankers are already there: blue, not red (red = no water at all)
+  if (waterSt && waterMeta?.tankers_from != null && time >= waterMeta.tankers_from) {
+    return {
+      code: "tankers",
+      label: waterMeta.tankers_spare ? "ON SPARE TANKERS" : "ON WATER TANKERS",
+      detail: `Tap dry since T+${waterMeta.down_at}m · ${waterMeta.tankers_spare ? "the hospital's spare tankers" : "water tankers"} since T+${waterMeta.tankers_from}m`,
+    };
+  }
   if (waterSt) {
     return {
       code: "outage",
@@ -381,7 +401,7 @@ export default function CityMapPage(props) {
       if (p.zone === "hospital") sorokaStatus = st;
       if (stateAt(result, p.quality_service_id, time)) qualityPop += p.population;
 
-      if (st.code === "outage") {
+      if (st.code === "outage" || st.code === "tankers") {    // tap is dry in both (tankers give drinking water)
         noWaterPop += p.population;
         elderlyAffected += p.elderly_65_plus;
         childrenAffected += p.children_0_17;
@@ -496,6 +516,8 @@ export default function CityMapPage(props) {
                 st.code === "outage" ? z.impactOpacity
                 : st.code === "warning" ? z.impactOpacity * 0.85
                 : st.code === "bypass" ? 0.24
+                : st.code === "restored" ? 0.26
+                : st.code === "tankers" ? 0.32
                 : st.code === "quality" ? 0.22
                 : undefined;
 
@@ -508,7 +530,7 @@ export default function CityMapPage(props) {
                     strokeWidth: (isSelected ? 4 : isHovered ? 3.2 : st.code !== "ok" ? 2.6 : 1.5) * uiScale,
                   }}
                   className={
-                    `geo-poly zone-${z.props.zone} status-${st.code}` +
+                    `geo-poly zone-${z.props.zone} status-${st.code}` + (st.restored ? " restored-edge" : "") +
                     (isSelected ? " selected" : "") +
                     (isHovered ? " hovered" : "")
                   }
@@ -783,6 +805,9 @@ export default function CityMapPage(props) {
           <span><i style={{ background: "#f97316" }} />Tank draining / valve crew en route</span>
           <span><i style={{ background: "#eab308" }} />Water quality alert</span>
           <span><i style={{ background: "#ef4444" }} />Water outage</span>
+          <span><i style={{ background: "#38bdf8" }} />On water tankers (tap dry)</span>
+          <span><i style={{ background: "#22c55e" }} />Water back (fix ready)</span>
+          <span><i style={{ background: "#eab308", outline: "2px solid #4ade80" }} />Water back, quality alert</span>
         </div>
       </div>
 
