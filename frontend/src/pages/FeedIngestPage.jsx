@@ -38,9 +38,9 @@ export default function FeedIngestPage({ result, labels, go, feed }) {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>Live Telemetry Stream (SCADA / SOC)</h1>
+          <h1>Live Telemetry &amp; Official CISA KEV Feed</h1>
           <p className="muted">
-            Stream keeps running in the background when you switch to Be&apos;er Sheva Map or Digital Twin — nothing resets.
+            Supports live SCADA/SOC streams (.jsonl/.csv) and official CISA KEV / ICS Advisory feeds (.json/.csv). Keeps running in the background across tabs.
           </p>
         </div>
         {report && (
@@ -61,7 +61,7 @@ export default function FeedIngestPage({ result, labels, go, feed }) {
           <h3>1. Load Telemetry Feed</h3>
           <div className="row wrap" style={{ marginTop: 8 }}>
             <label className="primary" style={{ display: "inline-block", cursor: "pointer" }}>
-              Upload File (.jsonl / .csv)
+              Upload SCADA / CISA KEV (.jsonl / .json / .csv)
               <input type="file" accept=".jsonl,.json,.csv,.txt" onChange={handleFileUpload} style={{ display: "none" }} />
             </label>
             {presets.map((p) => (
