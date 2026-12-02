@@ -1,0 +1,65 @@
+/* Water decisions: timeline and countdown cards (EE team). Status colors always come with text. */
+:root {
+  --st-good: #0aac23;
+  --st-warning: #fbb315;
+  --st-critical: #dc3c3d;
+  --st-idle: #334155;
+}
+
+/* ---------- timeline: who is OK and who is late ---------- */
+.wt { width: 100%; display: block; }
+.wt-name { fill: var(--text); font-size: 13px; }
+.wt-axis { fill: var(--muted); font-size: 11px; }
+.wt-grid { stroke: #1e293b; stroke-width: 1; }
+.wt-verdict { font-size: 12.5px; font-weight: 600; fill: var(--text); }
+.wt-row:hover .wt-hit { fill: rgba(148, 163, 184, 0.08); }
+.wt-now { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.wt-now-label { fill: var(--text); font-size: 11px; font-weight: 700; }
+.wt-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.wt-legend i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.wt-legend .half { background: repeating-linear-gradient(45deg, var(--st-warning) 0 3px, #0b1220 3px 6px); }
+.wt-legend .fix { width: 10px; height: 10px; transform: rotate(45deg); background: var(--st-good); border: 2px solid #0b1220; }
+
+.chip.green { background: #052e16; color: #86efac; border-color: #166534; }
+
+/* ---------- countdown cards on Overview ---------- */
+.act-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+.act-card { background: var(--card); border: 1px solid var(--border); border-left: 6px solid var(--st-idle);
+  border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
+.act-card:hover { border-color: #334155; }
+.act-card.critical { border-left-color: var(--st-critical); }
+.act-card.warning { border-left-color: var(--st-warning); }
+.act-card.calm { border-left-color: var(--st-good); }
+.act-top { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; }
+.act-rank { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
+.act-clock { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
+.act-clock small { font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 4px; }
+.act-card.critical .act-clock { color: #ff6b6b; }
+.act-card.warning .act-clock { color: var(--st-warning); }
+.act-text { font-size: 16px; font-weight: 700; color: var(--text); line-height: 1.3; }
+.act-place { font-size: 12.5px; color: var(--muted); }
+.act-foot { font-size: 12.5px; color: var(--muted); margin: -6px 0 14px; }
+.act-foot a { cursor: pointer; }
+.act-empty { border-left-color: var(--st-good); cursor: default; }
+/* narrow screens: the cards go under each other instead of squeezing */
+@media (max-width: 1180px) { .act-cards { grid-template-columns: 1fr; } .act-card { flex-direction: column; } }
+
+/* ---------- presentation mode (projector) ---------- */
+/* Bigger text on the normal pages. The two maps keep their size, so clicks on the map stay exact. */
+.present .page { zoom: 1.2; }
+.present .nav.more { display: none; }
+.present .nav { font-size: 16px; padding-top: 11px; padding-bottom: 11px; }
+.present .tnode-label { font-size: 15px; }
+.present .tnode-tag { font-size: 10.5px; }
+.present .clock { font-size: 15px; }
+.present-btn { width: 100%; margin-bottom: 6px; }
+
+/* scenario clock control under the clock in the menu */
+.play-ctl { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+.play-ctl button { padding: 3px 8px; min-width: 0; font-size: 12px; }
+.play-ctl button.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.play-unit { color: var(--muted); font-size: 11px; margin-left: 2px; }
+
+/* actions whose deadline already passed (shown when nothing is left to count down) */
+.act-card.passed { border-left-color: #475569; opacity: .75; cursor: pointer; }
+.act-card.passed .act-clock { color: var(--muted); font-size: 22px; }

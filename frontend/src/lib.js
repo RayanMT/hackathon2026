@@ -16,18 +16,24 @@ export const STATE = {
   isolated:    { color: "#94a3b8", text: "ISOLATED" },
 };
 
-export const MAX_T = 240; // minutes shown on the timeline
+export const MAX_T = 300; // minutes shown on the timeline (5 hours)
 
 export async function fetchGraph() {
-  return (await fetch("/api/graph")).json();
+  const r = await fetch("/api/graph");
+  if (!r.ok) throw new Error("Backend not reachable");
+  return r.json();
 }
 
-export async function simulate(attacked, isolated, crews) {
+export async function simulate(attacked, isolated, crews, attackTimes = {}, manualBypasses = []) {
   const r = await fetch("/api/simulate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ attacked, isolated, crews }),
+    body: JSON.stringify({
+      attacked, isolated, crews, horizon: MAX_T,
+      attack_times: attackTimes, manual_bypasses: manualBypasses,
+    }),
   });
+  if (!r.ok) throw new Error("Simulation failed");
   return r.json();
 }
 
@@ -41,6 +47,31 @@ export async function ask(question, attacked, isolated, crews) {
   return r.json();
 }
 
+export async function fetchPresets() {
+  const r = await fetch("/api/feeds");
+  return r.ok ? r.json() : [];
+}
+
+export async function ingestText(rawText, isolated = [], crews = 2) {
+  const r = await fetch("/api/ingest/text", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ raw_text: rawText, isolated, crews }),
+  });
+  if (!r.ok) throw new Error((await r.json()).detail || "Ingest failed");
+  return r.json();
+}
+
+export async function ingestPreset(name, isolated = [], crews = 2) {
+  const r = await fetch(`/api/ingest/preset/${encodeURIComponent(name)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ attacked: [], isolated, crews }),
+  });
+  if (!r.ok) throw new Error((await r.json()).detail || "Preset ingest failed");
+  return r.json();
+}
+
 // Visual state of node `id` at minute `time`: "isolated" | "compromised" | "down" | null
 export function stateAt(result, id, time) {
   const s = result?.status[id];
@@ -50,6 +81,35 @@ export function stateAt(result, id, time) {
   if (s.down_at != null && s.down_at <= time) return "down";
   return null;
 }
+
+// Water decisions page
+async function getJson(url, options) {
+  const r = await fetch(url, options);
+  if (!r.ok) throw new Error("Water endpoint not available");
+  return r.json();
+}
+export const fetchWaterScenarios = () => getJson("/api/water/scenarios");
+export const fetchWaterScenario = (name) => getJson("/api/water/scenario/" + name);
+const postJson = (url, body) => getJson(url, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+// send the result that is on the screen, so the Water page always agrees with the map
+// scenario = what made this result, so the engine can ask the map if a manual valve would help
+export const fetchWaterFromMap = (result, crews, scenario = {}) => postJson("/api/water/map", {
+  status: result.status, bypass_effects: result.bypass_effects ?? {}, crews,
+  attacked: scenario.attacked ?? [], isolated: scenario.isolated ?? [],
+  attack_times: scenario.attackTimes ?? {}, manual_bypasses: scenario.bypasses ?? [],
+});
+
+// first minute each attacked part shows up in the Data Feed (same as App.jsx)
+export function feedAttackTimes(feed) {
+  const times = {};
+  for (const d of feed?.detectionsSoFar ?? []) if (!(d.node_id in times)) times[d.node_id] = d.line_no;
+  return times;
+}
+export const fetchWaterFeed = (lines) => postJson("/api/water/feed", { lines });
 
 // Is node `id` broken at minute `time` in this result?
 export function isBroken(result, id, time) {

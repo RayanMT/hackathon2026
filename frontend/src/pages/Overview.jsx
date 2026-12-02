@@ -1,11 +1,15 @@
 import { TYPE, STATE, impactAt } from "../lib";
+import ActionCards from "../components/ActionCards";
 
 // Dashboard: the "big picture" of the city right now
-export default function Overview({ graph, result, time, go }) {
+export default function Overview(props) {
+  const { graph, result, time, go } = props;
   const { pct, lost, services } = impactAt(graph, result, time);
   const counts = Object.keys(TYPE).map((k) => [k, graph.nodes.filter((n) => n.type === k).length]);
   const upcoming = result
-    ? services.filter((s) => result.status[s.id].state !== "ok" && result.status[s.id].down_at > time)
+    ? services
+        .filter((s) => result.status[s.id].state !== "ok" && result.status[s.id].down_at > time)
+        .sort((a, b) => result.status[a.id].down_at - result.status[b.id].down_at)
     : [];
   const R = result?.restoration;
 
@@ -21,13 +25,15 @@ export default function Overview({ graph, result, time, go }) {
         </button>
       </div>
 
+      <ActionCards {...props} />
+
       <div className="kpis four">
         <div className="kpi"><span>Service impact</span>
           <b className={pct >= 50 ? "red" : pct > 0 ? "orange" : "green"}>{pct}%</b></div>
         <div className="kpi"><span>Services up</span>
           <b>{services.length - lost.length}<small>/{services.length}</small></b></div>
         <div className="kpi"><span>80% restored in</span>
-          <b className="green">{R ? R.time_to_80 : "–"}<small>{R ? "min" : ""}</small></b></div>
+          <b className="green">{R && R.time_to_80 != null ? R.time_to_80 : "–"}<small>{R && R.time_to_80 != null ? "min" : ""}</small></b></div>
         <div className="kpi"><span>Components</span>
           <b>{graph.nodes.length}</b></div>
       </div>
