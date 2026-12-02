@@ -413,8 +413,8 @@ export default function CityMapPage(props) {
       <div className="map geo-wrap">
         <div className="geo-topbar">
           <div>
-            <strong>Be&apos;er Sheva HD Satellite Twin</strong>
-            <span className="muted" style={{ marginLeft: 10 }}>
+            <h1>Be&apos;er Sheva HD Satellite Twin</h1>
+            <span className="muted">
               {facilities.length} synced graph nodes · 6 water zones · {stats.totalPop.toLocaleString()} residents · Zoom {zoomLevel.toFixed(1)}x
             </span>
           </div>
@@ -672,7 +672,7 @@ export default function CityMapPage(props) {
             {!feed.report ? (
               <div className="row between wrap">
                 <span className="muted">
-                  <strong style={{ color: "#e2e8f0" }}>Live SCADA / SOC Stream:</strong> No feed running.
+                  <strong style={{ color: "var(--text)" }}>Live SCADA / SOC Stream:</strong> No feed running.
                 </span>
                 <div className="row">
                   {feed.presets?.[0] && (
@@ -763,8 +763,8 @@ export default function CityMapPage(props) {
                   {feed.report.lines.slice(Math.max(0, feed.cursor - 3), feed.cursor).map((l) => (
                     <div key={l.line_no} className={"geo-feed-line" + (l.is_attack ? " atk" : "")}>
                       <span className="mono" style={{ minWidth: 32 }}>L{l.line_no}</span>
-                      <span className="mono" style={{ minWidth: 92, color: l.is_attack ? "#fca5a5" : "#38bdf8" }}>{l.source}</span>
-                      <span className="mono" style={{ minWidth: 108, color: "#e2e8f0" }}>{l.asset}</span>
+                      <span className="mono" style={{ minWidth: 92, color: l.is_attack ? "var(--attack-text)" : "var(--ui-accent-text)" }}>{l.source}</span>
+                      <span className="mono" style={{ minWidth: 108, color: "var(--text)" }}>{l.asset}</span>
                       <span className="geo-feed-msg">{l.msg}</span>
                     </div>
                   ))}
@@ -919,7 +919,7 @@ export default function CityMapPage(props) {
                 <div><span>Fire Hydrants</span><b>{activeZone.props.fire_hydrants}</b></div>
               </div>
               {activeZone.props.special_note && (
-                <div className="hint" style={{ color: "#7dd3fc", marginTop: 6 }}>{activeZone.props.special_note}</div>
+                <div className="hint" style={{ color: "var(--ui-accent-text)", marginTop: 6 }}>{activeZone.props.special_note}</div>
               )}
               <div className="hint" style={{ marginTop: 8 }}>
                 Fed by: <b>{activeZone.props.pump_nodes.map((id) => labels[id] || id).join(" + ")}</b>

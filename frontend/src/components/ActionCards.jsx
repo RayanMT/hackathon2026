@@ -1,3 +1,4 @@
+import Icon from "./Icon";
 import { useEffect, useState } from "react";
 import { fetchWaterFromMap, feedAttackTimes } from "../lib";
 import "../water.css";
@@ -24,7 +25,7 @@ export default function ActionCards({ result, crews, time, attacked, isolated, b
     return (
       <div className="act-cards">
         <div className="act-card act-empty"><span className="act-rank">Water</span>
-          <span className="act-text">✓ No water action needed. All pumps work.</span></div>
+          <span className="act-text"><Icon name="success" size={16} /> No water action needed. All pumps work.</span></div>
       </div>
     );
   }
@@ -40,11 +41,11 @@ export default function ActionCards({ result, crews, time, attacked, isolated, b
         {shown.map((a, i) => {
           const left = a.by - time;
           const level = left < 0 ? "passed" : left <= 10 ? "critical" : left <= 30 ? "warning" : "calm";
-          const icon = { passed: "✓", critical: "⏱", warning: "⚠", calm: "⏳" }[level];
+          const icon = { passed: "success", critical: "timer", warning: "warning", calm: "hourglass" }[level];
           return (
             <div key={a.text} className={"act-card " + level} onClick={() => go("water")} title="Open the Water page">
               <div className="act-top">
-                <span className="act-rank">{icon} {left < 0 ? "Was due" : RANK[i]}</span>
+                <span className="act-rank"><Icon name={icon} size={14} /> {left < 0 ? "Was due" : RANK[i]}</span>
                 <span className="act-clock">
                   {left < 0 ? `${-left}` : left === 0 ? "NOW" : left}
                   <small>{left < 0 ? "min ago" : left === 0 ? "" : "min left"}</small>

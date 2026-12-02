@@ -1,14 +1,18 @@
 /* ---------- Be'er Sheva HD Satellite Impact Map (100% offline, Zoom + Pan) ---------- */
 .geo-wrap { background: #050a14; }
 .geo-topbar {
-  display: flex; justify-content: space-between; align-items: center; gap: 12px;
-  padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 15px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
   font-size: 13px;
 }
+.geo-topbar h1 { font-size: 25px; margin: 0 0 4px; letter-spacing: -.035em; }
 .geo-toggle {
   display: inline-flex; align-items: center; gap: 5px;
-  font-size: 12px; color: var(--muted); cursor: pointer;
+  min-height: 30px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 7px;
+  background: var(--bg); font-size: 12px; color: var(--muted); cursor: pointer;
 }
+.geo-toggle:has(:checked) { border-color: var(--accent-border); color: var(--ui-accent-text); }
+.geo-toggle input { accent-color: var(--ui-accent); }
 .geo-canvas {
   position: relative;
   flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
@@ -27,12 +31,12 @@
   display: flex; flex-wrap: wrap; gap: 5px; max-width: calc(100% - 90px);
 }
 .geo-focus-btn {
-  background: rgba(15, 23, 42, 0.88); color: #e2e8f0;
-  border: 1px solid #334155; border-radius: 999px;
+  min-height: 30px; background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 7px;
   padding: 4px 10px; font-size: 11px; font-weight: 600;
   backdrop-filter: blur(4px);
 }
-.geo-focus-btn:hover { background: #1e3a8a; border-color: #60a5fa; color: #fff; }
+.geo-focus-btn:hover { background: var(--accent-panel); border-color: var(--ui-accent); color: var(--ui-accent-text); }
 
 .geo-zoom-ctrl {
   position: absolute; bottom: 16px; right: 16px; z-index: 5;
@@ -40,11 +44,11 @@
 }
 .geo-zoom-ctrl button {
   width: 34px; height: 32px; border-radius: 8px;
-  background: rgba(15, 23, 42, 0.9); color: #f8fafc;
-  border: 1px solid #334155; font-size: 15px; font-weight: 700;
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); font-size: 15px; font-weight: 700;
 }
 .geo-zoom-ctrl button:last-child { font-size: 11px; }
-.geo-zoom-ctrl button:hover { background: #1e3a8a; border-color: #60a5fa; }
+.geo-zoom-ctrl button:hover { background: var(--accent-panel); border-color: var(--ui-accent); }
 
 /* Satellite photo styling */
 .geo-sat-img.tactical {
@@ -108,14 +112,14 @@
 }
 .geo-bypass-list { display: flex; flex-direction: column; gap: 6px; }
 .geo-bypass-btn {
-  width: 100%; background: #0b1325; color: var(--text);
+  width: 100%; background: var(--bg); color: var(--text);
   border: 1px solid var(--border); border-radius: 8px;
   padding: 7px 9px; text-align: left; font-size: 12px;
   transition: all .2s;
 }
 .geo-bypass-btn:hover { border-color: #10b981; }
 .geo-bypass-btn.active {
-  background: #052e16; border-color: #10b981;
+  background: var(--success-panel); border-color: #10b981;
   box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.4);
 }
 .geo-link.hot { stroke: #ef4444; stroke-dasharray: none; opacity: 1; }
@@ -138,12 +142,12 @@
 }
 
 /* Inspector & status badges */
-.card.geo-alert-red { border-color: #991b1b; background: #2c0b0e; }
-.card.geo-alert-red h3 { color: #fca5a5; }
+.card.geo-alert-red { border-color: #991b1b; background: var(--attack-panel); }
+.card.geo-alert-red h3 { color: var(--attack-text); }
 .geo-inspector { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
 .geo-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
 .geo-metrics > div {
-  background: #0b1325; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
   padding: 6px 8px; display: flex; flex-direction: column;
 }
 .geo-metrics span { font-size: 10px; color: var(--muted); text-transform: uppercase; }
@@ -157,7 +161,7 @@
 
 /* Parallel Live Telemetry Stream Dock inside Be'er Sheva Map */
 .geo-feed-dock {
-  background: #091122;
+  background: var(--panel);
   border-top: 1px solid var(--border);
   padding: 8px 14px;
   display: flex;
@@ -180,10 +184,10 @@
 }
 .geo-feed-line {
   display: flex; gap: 8px; padding: 2px 6px; border-radius: 4px;
-  border-left: 3px solid #15803d; color: #94a3b8; background: #0c172b;
+  border-left: 3px solid #15803d; color: var(--muted); background: var(--surface);
 }
 .geo-feed-line.atk {
-  border-left-color: #ef4444; background: #450a0a; color: #fecaca; font-weight: 600;
+  border-left-color: #ef4444; background: var(--attack-panel); color: var(--attack-text); font-weight: 600;
 }
 .geo-feed-msg {
   flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;

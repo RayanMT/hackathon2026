@@ -1,3 +1,4 @@
+import Icon from "../components/Icon";
 import { TYPE } from "../lib";
 
 // Inventory of all components and how they depend on each other
@@ -22,7 +23,7 @@ export default function Assets({ graph, labels }) {
           <tbody>
             {graph.nodes.map((n) => (
               <tr key={n.id}>
-                <td><b>{TYPE[n.type].icon} {n.label}</b>{n.redundant && <span className="tag">redundant</span>}</td>
+                <td><b className="asset-name"><Icon name={n.type} size={15} />{n.label}</b>{n.redundant && <span className="tag">redundant</span>}</td>
                 <td><span className="badge" style={{ background: TYPE[n.type].color }}>{TYPE[n.type].name}</span></td>
                 <td className="muted">{needs(n.id).join(", ") || "–"}</td>
                 <td className="muted">{neededBy(n.id).join(", ") || "–"}</td>

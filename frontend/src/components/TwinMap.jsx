@@ -1,6 +1,32 @@
+import Icon from "./Icon";
 import { useMemo } from "react";
-import { ReactFlow, Background, Controls, MarkerType, Handle, Position } from "@xyflow/react";
+import { ReactFlow, Background, BaseEdge, Controls, getBezierPath, MarkerType, Handle, Position } from "@xyflow/react";
 import { TYPE, STATE, isBroken, stateAt } from "../lib";
+
+// Keep the shared graph coordinates intact outside the Digital Twin.
+const displayX = {
+  ot_switch_north: 380,
+  water_nw: 60,
+};
+
+// These power links pass behind SCADA Server at their default label midpoints.
+const powerLabelOffsets = {
+  plc_pump_nw: [-38, 10],
+  plc_pump_dv: [108, -38],
+};
+
+function OffsetLabelEdge({
+  id, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition,
+  data, label, labelStyle, labelBgStyle, labelBgPadding, markerEnd, style,
+}) {
+  const [path, x, y] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
+  const [dx, dy] = data.labelOffset;
+  return <BaseEdge id={id} path={path} labelX={x + dx} labelY={y + dy}
+    label={label} labelStyle={labelStyle} labelBgStyle={labelBgStyle}
+    labelBgPadding={labelBgPadding} markerEnd={markerEnd} style={style} />;
+}
+
+const edgeTypes = { offsetLabel: OffsetLabelEdge };
 
 function TwinNode({ data }) {
   const t = TYPE[data.type];
@@ -9,7 +35,7 @@ function TwinNode({ data }) {
     <div className={"tnode" + (s ? " " + data.state : "")} style={{ "--accent": s ? s.color : t.color }}>
       <Handle type="target" position={Position.Top} />
       <div className="tnode-top">
-        <span className="tnode-icon">{t.icon}</span>
+        <span className="tnode-icon" style={{ color: t.color }}><Icon name={data.type} size={15} /></span>
         <span className="tnode-tag">{s ? s.text : t.name}</span>
         {data.hasTank && (
           <span
@@ -22,7 +48,7 @@ function TwinNode({ data }) {
             TANK {data.tankMinutes}m
           </span>
         )}
-        {data.marked && <span className="tnode-mark">{data.marked}</span>}
+        {data.marked && <span className="tnode-mark" role="img" aria-label={data.marked === "🎯" ? "Attack target" : "Marked for isolation"}><Icon name={data.marked === "🎯" ? "target" : "isolate"} size={14} /></span>}
       </div>
       <div className="tnode-label">{data.label}</div>
       <Handle type="source" position={Position.Bottom} />
@@ -35,7 +61,7 @@ export default function TwinMap({ graph, result, time, attacked = [], isolated =
   const nodes = useMemo(() => graph.nodes.map((n) => ({
     id: n.id,
     type: "twin",
-    position: { x: n.x, y: n.y },
+    position: { x: displayX[n.id] ?? n.x, y: n.y },
     data: {
       label: n.label,
       type: n.type,
@@ -58,12 +84,14 @@ export default function TwinMap({ graph, result, time, attacked = [], isolated =
     const dep = graph.dependencies.map((d, i) => {
       const broken = isBroken(result, d.depends_on, time);
       const color = broken ? "#f97316" : "#22c55e";
+      const labelOffset = d.depends_on === "power_substation" && powerLabelOffsets[d.node];
       return {
         id: "d" + i, source: d.depends_on, target: d.node, label: d.minutes + "m",
+        ...(labelOffset && { type: "offsetLabel", data: { labelOffset } }),
         markerEnd: { type: MarkerType.ArrowClosed, color },
         style: { stroke: color, strokeWidth: 1.4, opacity: broken ? 1 : 0.55 },
-        labelStyle: { fill: "#cbd5e1", fontSize: 10 },
-        labelBgStyle: { fill: "#0f172a" },
+        labelStyle: { fill: "var(--muted)", fontSize: 10 },
+        labelBgStyle: { fill: "var(--panel)" },
         labelBgPadding: [4, 2],
       };
     });
@@ -73,15 +101,15 @@ export default function TwinMap({ graph, result, time, attacked = [], isolated =
   return (
     <div className="map">
       <div className="flow">
-        <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodeClick={onNodeClick}
+        <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodeClick={onNodeClick}
           fitView fitViewOptions={{ padding: 0.08 }} proOptions={{ hideAttribution: true }}>
-          <Background color="#1e293b" gap={22} />
+          <Background color="var(--graph-grid)" gap={22} />
           <Controls />
         </ReactFlow>
       </div>
       {showLegend && (
         <div className="legend">
-          {Object.entries(TYPE).map(([k, v]) => <span key={k}><i style={{ background: v.color }} />{v.icon} {v.name}</span>)}
+          {Object.entries(TYPE).map(([k, v]) => <span key={k}><i style={{ background: v.color }} /><Icon name={k} size={13} />{v.name}</span>)}
           <span className="legend-sep" />
           {Object.entries(STATE).map(([k, v]) => <span key={k}><i style={{ background: v.color }} />{v.text.toLowerCase()}</span>)}
           <span className="legend-sep" />
