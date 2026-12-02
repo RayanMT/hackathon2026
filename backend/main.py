@@ -29,8 +29,9 @@ db.init_db()
 class SimRequest(BaseModel):
     attacked: list[str] = []
     isolated: list[str] = []
+    manual_bypasses: list[str] = []
     attack_times: dict[str, int] = {}
-    horizon: int = 240  # minutes
+    horizon: int = 300  # minutes
     crews: int = 2      # repair teams available
 
 
@@ -41,7 +42,10 @@ def get_graph():
 
 @app.post("/api/simulate")
 def run_simulation(req: SimRequest):
-    return simulate(db.load_graph(), req.attacked, req.isolated, req.horizon, req.crews, req.attack_times)
+    return simulate(
+        db.load_graph(), req.attacked, req.isolated, req.horizon, req.crews,
+        req.attack_times, req.manual_bypasses,
+    )
 
 class AskRequest(SimRequest):
     question: str

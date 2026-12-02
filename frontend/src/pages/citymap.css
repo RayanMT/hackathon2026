@@ -75,6 +75,10 @@
   fill: #eab308; fill-opacity: 0.22;
   stroke: #facc15;
 }
+.geo-poly.status-bypass {
+  fill: #10b981; fill-opacity: 0.24;
+  stroke: #34d399; stroke-dasharray: 8 4;
+}
 .geo-poly.status-outage {
   fill: #dc2626;
   stroke: #f87171;
@@ -96,6 +100,24 @@
 .geo-link.kind-water { stroke: #22d3ee; opacity: .8; }
 .geo-link.kind-power { stroke: #facc15; stroke-dasharray: 6 7; opacity: .5; }
 .geo-link.kind-dep { stroke: #38bdf8; stroke-dasharray: 5 5; opacity: .48; }
+.geo-link.kind-bypass {
+  stroke: #10b981;
+  stroke-dasharray: 14 7;
+  opacity: 0.98;
+  filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.85));
+}
+.geo-bypass-list { display: flex; flex-direction: column; gap: 6px; }
+.geo-bypass-btn {
+  width: 100%; background: #0b1325; color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 7px 9px; text-align: left; font-size: 12px;
+  transition: all .2s;
+}
+.geo-bypass-btn:hover { border-color: #10b981; }
+.geo-bypass-btn.active {
+  background: #052e16; border-color: #10b981;
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.4);
+}
 .geo-link.hot { stroke: #ef4444; stroke-dasharray: none; opacity: 1; }
 .geo-link.broken { stroke: #f97316; stroke-dasharray: 12 7; opacity: .98; }
 
@@ -128,6 +150,7 @@
 .geo-metrics b { font-size: 15px; }
 
 .geo-st-ok { background: #15803d; }
+.geo-st-bypass { background: #059669; }
 .geo-st-warning { background: #c2410c; }
 .geo-st-quality { background: #a16207; }
 .geo-st-outage { background: #dc2626; }

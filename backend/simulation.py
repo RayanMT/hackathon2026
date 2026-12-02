@@ -108,10 +108,35 @@ def combine(times, redundant):
     return max(times) if redundant else min(times)
 
 
+# Air-gapped mechanical/manual field bypasses (non-digital, immune to cyber attack!)
+# Constants aligned directly with Electrical Engineering team (`backend/water/step4_decisions.py`):
+VALVE_MINUTES = 15        # field crew travel + manual valve opening + 50% throttle
+CHLORINE_MANUAL_MINUTES = 45  # technician travel + analog/Mekorot manual chlorination
+HALF_DEMAND = 0.5         # 50% emergency water conservation regime
+
+# Realistic 1-to-1 cross-zone tie-in pipes verified against EE `flow_m3h` vs `0.5 * demand_m3h`:
+# Format: (donor_pump, donor_service, target_pump, target_service)
+MANUAL_BYPASS_LINKS = {
+    "valve_south_to_north": [
+        # Center (460 m3/h): own 50% (230) + Ramot 50% (160) = 390 <= 460 m3/h
+        ("plc_pump_center", "water_center", "plc_pump_ramot", "water_ramot"),
+        # SW (580 m3/h): own 50% (275) + NW Ashan 50% (190) = 465 <= 580 m3/h
+        ("plc_pump_sw", "water_sw", "plc_pump_nw", "water_nw"),
+    ],
+    "valve_north_to_south": [
+        # Dalet-Vav (480 m3/h): own 50% (242) + Center 50% (230) = 472 <= 480 m3/h
+        ("plc_pump_dv", "water_dv", "plc_pump_center", "water_center"),
+        # NW Ashan (400 m3/h): own 50% (190) + SE 50% (44.5) = 235 <= 400 m3/h
+        ("plc_pump_nw", "water_nw", "plc_pump_se", "water_se"),
+    ],
+}
+
+
 # ---------------------------------------------------------------- attack
-def simulate(graph, attacked, isolated=(), horizon=300, crews=2, attack_times=None):
+def simulate(graph, attacked, isolated=(), horizon=300, crews=2, attack_times=None, manual_bypasses=()):
     attacked, isolated = set(attacked), set(isolated)
     attack_times = attack_times or {}
+    manual_bypasses = set(manual_bypasses or ())
     net, dep = build_graphs(graph)
     nodes = {n["id"]: n for n in graph["nodes"]}
 
@@ -144,6 +169,63 @@ def simulate(graph, attacked, isolated=(), horizon=300, crews=2, attack_times=No
             if t < down_at[n]:
                 down_at[n] = t
                 changed = True
+
+    # 2b) Evaluate realistic manual air-gapped bypasses (50% emergency flow + real crew travel times!)
+    bypass_active = {}
+    for bypass_id in manual_bypasses:
+        for donor_pump, donor_svc, target_pump, target_svc in MANUAL_BYPASS_LINKS.get(bypass_id, []):
+            if donor_pump not in nodes or target_pump not in nodes or target_svc not in nodes:
+                continue
+            # Only fires if target is actually failing AND donor pump is healthy (not hacked/unpowered)
+            if down_at[target_svc] == INF or down_at[donor_pump] < INF:
+                continue
+            donor_ee = nodes[donor_pump].get("ee_params") or {}
+            target_ee = nodes[target_pump].get("ee_params") or {}
+            cap_m3h = float(donor_ee.get("flow_m3h") or 0)
+            donor_dem = float(donor_ee.get("demand_m3h") or 0)
+            target_dem = float(target_ee.get("demand_m3h") or 0)
+            needed_m3h = (donor_dem + target_dem) * HALF_DEMAND
+            if cap_m3h > 0 and needed_m3h > cap_m3h:
+                continue  # physically impossible: exceeds donor pump capacity even at 50% demand!
+            fault_t = down_at[target_pump] if down_at[target_pump] < INF else 0
+            ready_at = fault_t + VALVE_MINUTES
+            # Crew must open valve at or before the tank/line runs dry
+            if ready_at <= down_at[target_svc]:
+                down_at[target_svc] = INF
+                info = {
+                    "bypass": bypass_id,
+                    "donor_pump": donor_pump,
+                    "donor_label": nodes[donor_pump]["label"],
+                    "fault_at": fault_t,
+                    "ready_at": ready_at,
+                    "regime": "50% emergency",
+                    "used_m3h": round(needed_m3h),
+                    "capacity_m3h": round(cap_m3h),
+                }
+                bypass_active[target_svc] = info
+                if donor_svc in nodes and donor_svc not in bypass_active:
+                    bypass_active[donor_svc] = {**info, "role": "donor_50pct"}
+
+    if "manual_chlorination" in manual_bypasses and "water_quality" in nodes and down_at["water_quality"] < INF:
+        fault_t = min(
+            down_at.get("plc_treatment", INF),
+            down_at.get("chlorine_sensor", INF),
+        )
+        if fault_t == INF:
+            fault_t = 0
+        ready_at = fault_t + CHLORINE_MANUAL_MINUTES
+        if ready_at <= down_at["water_quality"]:
+            down_at["water_quality"] = INF
+            bypass_active["water_quality"] = {
+                "bypass": "manual_chlorination",
+                "donor_pump": "manual_chlorination",
+                "donor_label": "Manual Analog Chlorination / Mekorot",
+                "fault_at": fault_t,
+                "ready_at": ready_at,
+                "regime": "manual dosing",
+                "used_m3h": 0,
+                "capacity_m3h": 0,
+            }
 
     # 3) status + timeline (keep both down_at and compromised_at)
     status, events = {}, []
@@ -182,6 +264,8 @@ def simulate(graph, attacked, isolated=(), horizon=300, crews=2, attack_times=No
         "impact_score": impact,  # % of weighted services lost
         "services_lost": [s["id"] for s in lost],
         "warnings": warnings,
+        "active_bypasses": sorted(manual_bypasses),
+        "bypass_effects": bypass_active,
         "restoration": restore(dep, nodes, status, crews),
     }
 
