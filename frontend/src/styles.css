@@ -173,4 +173,13 @@ select { min-width: 260px; }
 .bubble.me { background: #1e3a8a; align-self: flex-end; }
 .chip-btn { background: #0b1325; border: 1px solid var(--border); color: var(--muted); border-radius: 999px; padding: 5px 12px; font-size: 12px; }
 .chip-btn:hover { color: var(--text); }
+.chip-btn.active { background: #1e3a8a; border-color: #3b82f6; color: white; }
 .chat-input { flex: 1; }
+
+/* recovery target calculator */
+.sla-banner { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: #0b1325; margin-top: 14px; flex-wrap: wrap; }
+.sla-banner.ok { border-color: #166534; background: #052e16; }
+.sla-banner.warn { border-color: #9a3412; background: #2c1206; }
+.sla-banner.fail { border-color: #991b1b; background: #2d0a0a; }
+.target-box { background: #0b1325; border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.target-num { font-size: 18px; font-weight: 700; color: #60a5fa; }

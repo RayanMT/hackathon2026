@@ -242,6 +242,31 @@ export default function App() {
       setBackendErr("Simulation request failed — check Backend on port 8000.");
     }
   }
+  async function applyCrews(c) {
+    setCrews(c);
+    // In live feed mode, the feed effect automatically re-simulates when `crews` changes
+    if (attacked.length && !feedReport) {
+      try {
+        setResult(await simulate(attacked, isolated, c, {}, bypasses));
+      } catch {
+        setBackendErr("Simulation request failed — check Backend on port 8000.");
+      }
+    }
+  }
+  async function applyWhatIf(nextIsolated, nextBypasses, nextCrews = crews) {
+    const cleanIso = nextIsolated.filter((id) => !attacked.includes(id));
+    setIsolated(cleanIso);
+    setBypasses(nextBypasses);
+    setCrews(nextCrews);
+    if (attacked.length && !feedReport) {
+      try {
+        const sim = await simulate(attacked, cleanIso, nextCrews, {}, nextBypasses);
+        setResult(sim);
+      } catch {
+        setBackendErr("Simulation request failed — check Backend on port 8000.");
+      }
+    }
+  }
   function clear() {
     stopAndClearFeed();
     setAttacked([]);
@@ -280,6 +305,7 @@ export default function App() {
     err: feedErr,
     detectionsSoFar: feedDetectionsSoFar,
     attackedSoFar: feedAttackedSoFar,
+    attackTimesSoFar: feedAttackTimesSoFar,
     loadPreset: loadFeedPreset,
     loadText: loadFeedText,
     jumpNext: jumpToNextFeedAttack,
@@ -288,7 +314,7 @@ export default function App() {
 
   const shared = {
     graph, result, time, setTime, playing, setPlaying, attacked, isolated, bypasses, toggleBypass,
-    mode, setMode, crews, setCrews: (c) => { setCrews(c); if (!feedReport) changed(); }, onNodeClick, run, clear, labels, go: setPage,
+    mode, setMode, crews, setCrews: (c) => { setCrews(c); if (!feedReport) changed(); }, applyCrews, applyWhatIf, onNodeClick, run, clear, labels, go: setPage,
     feed,
   };
 

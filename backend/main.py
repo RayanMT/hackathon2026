@@ -12,7 +12,7 @@ from llm_service import (
     LLMResponseError,
     ask_llm,
 )
-from simulation import simulate
+from simulation import recommend_whatif, simulate
 from pathlib import Path
 import ingest
 from water.feed_link import check_feed
@@ -45,6 +45,30 @@ def run_simulation(req: SimRequest):
     return simulate(
         db.load_graph(), req.attacked, req.isolated, req.horizon, req.crews,
         req.attack_times, req.manual_bypasses,
+    )
+
+
+class WhatIfRequest(SimRequest):
+    max_isolations: int = 2
+    include_bypasses: bool = True
+    top_k: int = 5
+
+
+@app.post("/api/whatif/recommend")
+def whatif_recommend(req: WhatIfRequest):
+    if not req.attacked:
+        raise HTTPException(status_code=400, detail="Select at least one attacked node first.")
+    return recommend_whatif(
+        db.load_graph(),
+        attacked=req.attacked,
+        current_isolated=req.isolated,
+        current_bypasses=req.manual_bypasses,
+        horizon=req.horizon,
+        crews=req.crews,
+        attack_times=req.attack_times,
+        max_isolations=req.max_isolations,
+        include_bypasses=req.include_bypasses,
+        top_k=req.top_k,
     )
 
 class AskRequest(SimRequest):

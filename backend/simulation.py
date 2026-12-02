@@ -277,8 +277,8 @@ def service_value(dep, nodes, n):
                if nodes[d]["type"] == "service")
 
 
-def restore(dep, nodes, status, crews=2):
-    """Plan the repair: which node, which crew, start/end time,
+def _restore_once(dep, nodes, status, crews=2):
+    """Plan the repair for a single crew count: which node, which crew, start/end time,
     and how much of the services is back over time."""
     to_fix = {n for n, s in status.items()
               if s["state"] in ("compromised", "isolated") and nodes[n]["type"] != "service"}
@@ -293,7 +293,10 @@ def restore(dep, nodes, status, crews=2):
     up_at, plan = {}, []
     for n in order:
         preds = list(dep.predecessors(n))
-        deps_ready = combine([up_at[p] for p in preds], nodes[n].get("redundant")) if preds else 0
+        # Recovery is the dual of failure: redundant needs only the FIRST dep back (min),
+        # normal node needs ALL deps back (max).
+        pred_times = [up_at[p] for p in preds]
+        deps_ready = (min(pred_times) if nodes[n].get("redundant") else max(pred_times)) if pred_times else 0
 
         if n in to_fix:
             minutes = repair_duration_minutes(nodes[n], status[n]["state"])
@@ -322,3 +325,166 @@ def restore(dep, nodes, status, crews=2):
     plan.sort(key=lambda p: p["start"])
     return {"plan": plan, "curve": curve, "crews": crews,
             "time_to_80": time_to(80), "time_to_100": time_to(100)}
+
+
+def restore(dep, nodes, status, crews=2):
+    """Plan the repair for `crews`, plus 1..6 crew curves so the UI can recommend
+    the minimum crews needed for any target recovery % and target time."""
+    result = _restore_once(dep, nodes, status, crews)
+    result["crew_options"] = [
+        {
+            "crews": c,
+            "time_to_80": r["time_to_80"],
+            "time_to_100": r["time_to_100"],
+            "curve": r["curve"],
+        }
+        for c in range(1, 7)
+        for r in (_restore_once(dep, nodes, status, c),)
+    ]
+    return result
+
+
+# ---------------------------------------------------------------- what-if optimizer
+ALL_MANUAL_BYPASSES = (
+    "valve_south_to_north",
+    "valve_north_to_south",
+    "manual_chlorination",
+)
+
+
+def _summarize_whatif(isolated, manual_bypasses, sim_result):
+    rest = sim_result["restoration"]
+    return {
+        "isolated": list(isolated),
+        "manual_bypasses": list(manual_bypasses),
+        "impact_score": sim_result["impact_score"],
+        "services_lost": sim_result["services_lost"],
+        "time_to_80": rest["time_to_80"],
+        "time_to_100": rest["time_to_100"],
+        "bypass_effects": sim_result.get("bypass_effects", {}),
+    }
+
+
+def _rank_key(item):
+    t100 = item["time_to_100"] if item["time_to_100"] is not None else INF
+    t80 = item["time_to_80"] if item["time_to_80"] is not None else INF
+    actions = len(item["isolated"]) + len(item["manual_bypasses"])
+    return (item["impact_score"], t100, t80, actions)
+
+
+def recommend_whatif(
+    graph,
+    attacked,
+    current_isolated=(),
+    current_bypasses=(),
+    horizon=300,
+    crews=2,
+    attack_times=None,
+    max_isolations=2,
+    include_bypasses=True,
+    top_k=5,
+):
+    """Search single/multi-component isolations and optional manual field bypasses
+    to find the lowest-impact, fastest-recovery mitigation strategies."""
+    from itertools import combinations
+
+    attacked_set = set(attacked)
+    attack_times = attack_times or {}
+    max_isolations = max(1, min(2, int(max_isolations)))
+    top_k = max(1, min(10, int(top_k)))
+
+    candidates = [
+        n["id"]
+        for n in graph["nodes"]
+        if n["type"] != "service" and n["id"] not in attacked_set
+    ]
+
+    evaluated = {}
+
+    def eval_combo(iso_tuple, byp_tuple):
+        key = (tuple(sorted(iso_tuple)), tuple(sorted(byp_tuple)))
+        if key not in evaluated:
+            res = simulate(
+                graph,
+                attacked,
+                isolated=key[0],
+                horizon=horizon,
+                crews=crews,
+                attack_times=attack_times,
+                manual_bypasses=key[1],
+            )
+            evaluated[key] = _summarize_whatif(key[0], key[1], res)
+        return evaluated[key]
+
+    baseline = eval_combo((), ())
+    current = None
+    if current_isolated or current_bypasses:
+        current = eval_combo(current_isolated, current_bypasses)
+
+    # 1) Evaluate all 1-node isolations (and 2-node pairs if requested)
+    iso_results = []
+    for k in range(1, max_isolations + 1):
+        for combo in combinations(candidates, k):
+            iso_results.append(eval_combo(combo, ()))
+
+    # 2) If manual bypasses are enabled, evaluate all non-empty bypass subsets
+    #    on baseline + top isolation candidates (keeps runtime tiny while finding optimal combos)
+    if include_bypasses:
+        iso_results.sort(key=_rank_key)
+        top_iso_seeds = [()] + [tuple(r["isolated"]) for r in iso_results[:12]]
+        bypass_subsets = [
+            sub
+            for r in range(1, len(ALL_MANUAL_BYPASSES) + 1)
+            for sub in combinations(ALL_MANUAL_BYPASSES, r)
+        ]
+        for iso_seed in top_iso_seeds:
+            for byp_sub in bypass_subsets:
+                eval_combo(iso_seed, byp_sub)
+
+    # Rank all non-empty strategies (excluding the "do nothing" baseline and
+    # filtering out strategies with manual bypasses that had zero effect)
+    def perf_tuple(item):
+        t100 = item["time_to_100"] if item["time_to_100"] is not None else INF
+        t80 = item["time_to_80"] if item["time_to_80"] is not None else INF
+        return (item["impact_score"], t100, t80)
+
+    def dominates(a, b):
+        """True if strategy `a` uses a strict subset of `b`'s actions and is at least as good."""
+        a_iso, b_iso = set(a["isolated"]), set(b["isolated"])
+        a_byp, b_byp = set(a["manual_bypasses"]), set(b["manual_bypasses"])
+        is_strict_subset = (a_iso <= b_iso and a_byp <= b_byp) and (a_iso < b_iso or a_byp < b_byp)
+        if not is_strict_subset:
+            return False
+        pa, pb = perf_tuple(a), perf_tuple(b)
+        return pa[0] <= pb[0] and pa[1] <= pb[1] and pa[2] <= pb[2]
+
+    raw_strategies = []
+    for k, v in evaluated.items():
+        if k == ((), ()):
+            continue
+        effective_bypasses = {
+            info.get("bypass")
+            for info in (v.get("bypass_effects") or {}).values()
+            if isinstance(info, dict)
+        }
+        if any(b not in effective_bypasses for b in v["manual_bypasses"]):
+            continue
+        # Skip strategies that do not improve anything over "Do nothing"
+        if dominates(baseline, v):
+            continue
+        raw_strategies.append(v)
+
+    # Sort best-first (with fewest actions as tie-breaker), then prune dominated supersets
+    raw_strategies.sort(key=_rank_key)
+    all_strategies = []
+    for cand in raw_strategies:
+        if any(dominates(kept, cand) for kept in all_strategies):
+            continue
+        all_strategies.append(cand)
+
+    return {
+        "baseline": baseline,
+        "current": current,
+        "recommendations": all_strategies[:top_k],
+        "evaluated_count": len(evaluated),
+    }

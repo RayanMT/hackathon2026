@@ -18,6 +18,29 @@ export const STATE = {
 
 export const MAX_T = 300; // minutes shown on the timeline (5 hours)
 
+export const MANUAL_BYPASSES = [
+  {
+    id: "valve_south_to_north",
+    label: "Manual Pipe: South -> North (15m)",
+    short: "Pipe S->N",
+    desc: "50% emergency flow: Central->Ramot & SW->NW",
+  },
+  {
+    id: "valve_north_to_south",
+    label: "Manual Pipe: North -> South (15m)",
+    short: "Pipe N->S",
+    desc: "50% emergency flow: Dalet-Vav->Central & NW->SE",
+  },
+  {
+    id: "manual_chlorination",
+    label: "Manual Chlorination / Mekorot (45m)",
+    short: "Manual Chlorination",
+    desc: "Air-gapped analog dosing within 90m tank buffer",
+  },
+];
+
+export const BYPASS_LABELS = Object.fromEntries(MANUAL_BYPASSES.map((b) => [b.id, b.short]));
+
 export async function fetchGraph() {
   const r = await fetch("/api/graph");
   if (!r.ok) throw new Error("Backend not reachable");
@@ -34,6 +57,37 @@ export async function simulate(attacked, isolated, crews, attackTimes = {}, manu
     }),
   });
   if (!r.ok) throw new Error("Simulation failed");
+  return r.json();
+}
+
+export async function recommendWhatIf(
+  attacked,
+  {
+    isolated = [],
+    manualBypasses = [],
+    attackTimes = {},
+    crews = 2,
+    maxIsolations = 2,
+    includeBypasses = true,
+    topK = 5,
+  } = {}
+) {
+  const r = await fetch("/api/whatif/recommend", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      attacked,
+      isolated,
+      manual_bypasses: manualBypasses,
+      attack_times: attackTimes,
+      horizon: MAX_T,
+      crews,
+      max_isolations: maxIsolations,
+      include_bypasses: includeBypasses,
+      top_k: topK,
+    }),
+  });
+  if (!r.ok) throw new Error((await r.json()).detail || "What-If recommendation failed");
   return r.json();
 }
 
