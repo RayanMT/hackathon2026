@@ -60,7 +60,7 @@ def find_sites(graph, stops):
     if feeding and all(p in stops for p in feeding):    # both pumps of Soroka stopped
         fault = max(stops[p][0] for p in feeding)
         sites.append({
-            "id": HOSPITAL, "name": nodes[HOSPITAL]["label"], "kind": "soroka", "pumps": feeding,
+            "id": SOROKA_TANK, "name": nodes[SOROKA_TANK]["label"], "kind": "soroka", "pumps": feeding,
             "cause": stops[feeding[0]][1], "fault": fault,
             "empty": max(stops[p][0] + dep.edges[p, SOROKA_TANK]["minutes"] for p in feeding),
             "criticality": nodes[HOSPITAL]["criticality"],
@@ -330,6 +330,19 @@ def decide_site(site, manual):
     return site
 
 
+def add_log_times(sites):
+    """log_at = the minute the Event Log shows for the same place.
+    It can be earlier than ours when a person must check the place (see find_checks)."""
+    def place(site):
+        node = site.get("node", site["id"])
+        return QUALITY if node == CHLORINE else node
+    for site in sites:
+        if place(site) == HOSPITAL:    # the hospital can also dry because of its tank
+            site["log_at"] = min(s["hospital_at"] for s in sites if s.get("hospital_at") is not None)
+        else:
+            site["log_at"] = min(s["empty"] for s in sites if place(s) == place(site))
+
+
 def make_plan(graph, stops, crews=2, manual=(), marked=None):
     nodes = {n["id"]: n for n in graph["nodes"]}
     broken = sorted(find_sites(graph, stops), key=priority)
@@ -341,6 +354,7 @@ def make_plan(graph, stops, crews=2, manual=(), marked=None):
     for site in checks:
         decide_check(site)
     sites = sorted(broken + checks, key=priority)
+    add_log_times(sites)
     for rank, site in enumerate(sites, start=1):
         site["priority"] = rank
     return {"sites": sites, "resources": resources, "soroka_risk": find_soroka_risk(graph, stops)}
