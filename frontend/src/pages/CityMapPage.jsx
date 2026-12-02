@@ -202,7 +202,7 @@ export default function CityMapPage(props) {
   const {
     graph, result, time, setTime, playing, setPlaying,
     attacked, isolated, bypasses = [], toggleBypass, mode, setMode,
-    onNodeClick, run, clear, labels, go, feed,
+    onNodeClick, run, clear, labels, go, feed, actuation,
   } = props;
 
   const [hoveredId, setHoveredId] = useState(null);
@@ -783,11 +783,15 @@ export default function CityMapPage(props) {
                 </div>
                 <div className="geo-feed-lines">
                   {feed.report.lines.slice(Math.max(0, feed.cursor - 3), feed.cursor).map((l) => (
-                    <div key={l.line_no} className={"geo-feed-line" + (l.is_attack ? " atk" : "")}>
+                    <div
+                      key={l.line_no}
+                      className={"geo-feed-line" + (l.is_attack ? " atk" : "")}
+                      style={l.is_feedback ? { background: "rgba(16, 185, 129, 0.14)", borderLeft: "3px solid #10b981" } : undefined}
+                    >
                       <span className="mono" style={{ minWidth: 32 }}>L{l.line_no}</span>
-                      <span className="mono" style={{ minWidth: 92, color: l.is_attack ? "#fca5a5" : "#38bdf8" }}>{l.source}</span>
+                      <span className="mono" style={{ minWidth: 92, color: l.is_attack ? "#fca5a5" : l.is_feedback ? "#4ade80" : "#38bdf8" }}>{l.source}</span>
                       <span className="mono" style={{ minWidth: 108, color: "#e2e8f0" }}>{l.asset}</span>
-                      <span className="geo-feed-msg">{l.msg}</span>
+                      <span className="geo-feed-msg" style={l.is_feedback ? { color: "#a7f3d0" } : undefined}>{l.msg}</span>
                     </div>
                   ))}
                   {feed.cursor === 0 && (
@@ -855,6 +859,62 @@ export default function CityMapPage(props) {
                 );
               })}
             </div>
+          </section>
+        )}
+
+        {/* Bi-Directional Closed-Loop Actuation (Digital Twin -> Physical Grid -> Field ACK) */}
+        {actuation && (
+          <section className="card">
+            <div className="row between">
+              <h3>Closed-Loop Field Sync</h3>
+              <span
+                className="badge"
+                style={{
+                  background: actuation.synced ? "#15803d" : actuation.hasPending ? "#b45309" : "#334155",
+                }}
+              >
+                {actuation.synced ? "SYNCED TO FIELD" : actuation.hasPending ? "SANDBOX ONLY" : "IDLE"}
+              </span>
+            </div>
+            <p className="hint" style={{ marginTop: 4 }}>
+              Human-in-the-Loop: approve your simulated isolations/bypasses to dispatch real protocol commands (Digital -&gt; Physical) and receive live sensor ACK feedback.
+            </p>
+            <button
+              className="primary"
+              style={{ width: "100%", marginTop: 6 }}
+              disabled={actuation.busy || (!isolated.length && !bypasses.length) || actuation.synced}
+              onClick={actuation.deploy}
+            >
+              {actuation.busy
+                ? "Dispatching Commands..."
+                : actuation.synced
+                ? "Commands Active in Physical Field"
+                : "Approve & Deploy to Field (Digital -> Physical)"}
+            </button>
+            {actuation.err && <p className="red" style={{ fontSize: 12, marginTop: 6 }}>{actuation.err}</p>}
+            {actuation.log.length > 0 && (
+              <div style={{ marginTop: 8, maxHeight: 150, overflowY: "auto", display: "flex", flexDirection: "column", gap: 5 }}>
+                {actuation.log.slice(-4).reverse().map((cmd) => (
+                  <div
+                    key={cmd.id}
+                    style={{
+                      background: "#071510",
+                      border: "1px solid #166534",
+                      borderRadius: 6,
+                      padding: "5px 7px",
+                      fontSize: 11,
+                    }}
+                  >
+                    <div className="row between">
+                      <strong style={{ color: "#4ade80" }}>{cmd.id} · {cmd.protocol}</strong>
+                      <span className="mono muted">T+{cmd.at_minute}m</span>
+                    </div>
+                    <div className="mono" style={{ color: "#e2e8f0", marginTop: 2 }}>{cmd.command}</div>
+                    <div style={{ color: "#86efac", marginTop: 2 }}>{cmd.ack}</div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         )}
 

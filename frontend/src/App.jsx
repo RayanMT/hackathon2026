@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fetchGraph, fetchPresets, ingestPreset, ingestText, simulate, MAX_T, impactAt, fetchWaterFromMap, withWater } from "./lib";
+import { fetchGraph, fetchPresets, ingestPreset, ingestText, simulate, MAX_T, impactAt, fetchWaterFromMap, withWater, deployActuation, clearActuationLog } from "./lib";
 import Overview from "./pages/Overview";
 import TwinPage from "./pages/TwinPage";
 import CityMapPage from "./pages/CityMapPage";
@@ -55,6 +55,12 @@ export default function App() {
   const [feedErr, setFeedErr] = useState("");
   const lastFeedAttackKeyRef = useRef("");
   const lastAutoPausedLineRef = useRef(-1);
+
+  // Bi-directional Closed-Loop Actuation state (Digital Twin -> Physical Grid -> Field ACK)
+  const [actuationLog, setActuationLog] = useState([]);
+  const [deployedSig, setDeployedSig] = useState("");
+  const [deployBusy, setDeployBusy] = useState(false);
+  const [deployErr, setDeployErr] = useState("");
 
   useEffect(() => {
     fetchGraph()
@@ -302,7 +308,68 @@ export default function App() {
     setIsolated([]);
     setBypasses([]);
     setBypassTimes({});
+    setActuationLog([]);
+    setDeployedSig("");
+    setDeployErr("");
+    clearActuationLog();
     changed();
+  }
+
+  const currentPlanSig = `${[...isolated].sort().join(",")}|${[...bypasses].sort().join(",")}`;
+  const isDeployedCurrent = Boolean((isolated.length || bypasses.length) && deployedSig === currentPlanSig);
+
+  async function deployToField() {
+    if (!isolated.length && !bypasses.length) return;
+    setDeployBusy(true);
+    setDeployErr("");
+    try {
+      const res = await deployActuation(isolated, bypasses, time);
+      setActuationLog(res.log || []);
+      setDeployedSig(currentPlanSig);
+
+      // Close the loop on the live telemetry stream: physical field responds & sends ACK/updated sensor readings!
+      if (feedReport && res.feed_patches?.length) {
+        setFeedReport((prev) => {
+          if (!prev) return prev;
+          const nextLines = prev.lines.map((l) => ({ ...l }));
+          for (const patch of res.feed_patches) {
+            let matchedAsset = false;
+            for (let i = 0; i < nextLines.length; i++) {
+              const ln = nextLines[i];
+              if (ln.line_no >= patch.from_line && ln.asset === patch.asset && !ln.is_attack) {
+                matchedAsset = true;
+                nextLines[i] = {
+                  ...ln,
+                  source: patch.source || "FIELD_ACK",
+                  status: patch.status || "ACK",
+                  msg: patch.msg,
+                  is_feedback: true,
+                  telemetry: { ...(ln.telemetry || {}), ...(patch.telemetry || {}) },
+                };
+              }
+            }
+            // For switches/nodes without periodic pump heartbeats, inject ACK on the next non-attack line
+            if (!matchedAsset) {
+              const slot = nextLines.findIndex((ln) => ln.line_no > patch.from_line && !ln.is_attack && !ln.is_feedback);
+              if (slot >= 0) {
+                nextLines[slot] = {
+                  ...nextLines[slot],
+                  source: patch.source || "FIELD_ACK",
+                  asset: patch.asset,
+                  status: patch.status || "ISOLATED_ACK",
+                  msg: patch.msg,
+                  is_feedback: true,
+                };
+              }
+            }
+          }
+          return { ...prev, lines: nextLines };
+        });
+      }
+    } catch (e) {
+      setDeployErr(e.message || "Failed to dispatch field commands");
+    }
+    setDeployBusy(false);
   }
 
   if (backendErr && !graph) {
@@ -342,11 +409,20 @@ export default function App() {
     clearFeed: stopAndClearFeed,
   };
 
+  const actuation = {
+    log: actuationLog,
+    synced: isDeployedCurrent,
+    hasPending: Boolean((isolated.length || bypasses.length) && !isDeployedCurrent),
+    busy: deployBusy,
+    err: deployErr,
+    deploy: deployToField,
+  };
+
   const shared = {
     graph, result: shown, time, setTime, playing, setPlaying, attacked, isolated, bypasses, toggleBypass,
     waterRes, setWaterRes,
     mode, setMode, crews, setCrews: (c) => { setCrews(c); if (!feedReport) changed(); }, applyCrews, applyWhatIf, onNodeClick, run, clear, labels, go: setPage,
-    feed,
+    feed, actuation,
   };
 
   return (

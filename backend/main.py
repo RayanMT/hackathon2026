@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+import actuation
 import db
 import ingest
 from rag_service import (
@@ -239,7 +240,33 @@ def water_feed(req: WaterFeedRequest):
     return check_feed(db.load_graph(), req.lines)
 
 
+class ActuateRequest(BaseModel):
+    isolated: list[str] = Field(default_factory=list)
+    manual_bypasses: list[str] = Field(default_factory=list)
+    at_minute: int = 0
+
+
+@app.post("/api/actuate")
+def deploy_actuation(req: ActuateRequest):
+    """Bi-directional Closed-Loop endpoint: dispatch verified commands Digital -> Physical -> Field ACK."""
+    if not req.isolated and not req.manual_bypasses:
+        raise HTTPException(status_code=400, detail="Select at least one isolation or manual bypass before deploying.")
+    return actuation.actuator.execute(db.load_graph(), req.isolated, req.manual_bypasses, req.at_minute)
+
+
+@app.get("/api/actuate/log")
+def get_actuation_log():
+    return {"log": actuation.actuator.get_log()}
+
+
+@app.post("/api/actuate/clear")
+def clear_actuation_log():
+    actuation.actuator.clear()
+    return {"ok": True}
+
+
 @app.post("/api/reset")
 def reset():
+    actuation.actuator.clear()
     db.init_db(reset=True)
     return {"ok": True}

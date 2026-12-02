@@ -220,3 +220,18 @@ export function planEnd(result) {
   const R = result?.restoration;
   return R ? Math.max(R.time_to_100 || 0, ...R.plan.map((p) => p.end), 10) : 0;
 }
+
+// Bi-directional Closed-Loop Actuation (Digital Twin -> Physical Grid -> Field ACK)
+export async function deployActuation(isolated, manualBypasses, atMinute) {
+  const r = await fetch("/api/actuate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ isolated, manual_bypasses: manualBypasses, at_minute: atMinute }),
+  });
+  if (!r.ok) throw new Error((await r.json()).detail || "Actuation dispatch failed");
+  return r.json();
+}
+
+export async function clearActuationLog() {
+  await fetch("/api/actuate/clear", { method: "POST" }).catch(() => {});
+}
