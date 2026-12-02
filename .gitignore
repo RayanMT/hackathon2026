@@ -3,3 +3,5 @@ dist/
 __pycache__/
 *.db
 .env
+backend/.venv/
+.gitignore

@@ -1,36 +1,45 @@
 """API server. Run:  uvicorn main:app --reload --port 8000
 Docs (try the API in the browser): http://localhost:8000/docs"""
-from fastapi import FastAPI
-from fastapi import HTTPException
+import os
+from pathlib import Path
+from typing import Literal
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-import httpx
 
 import db
-from llm_service import (
-    LLMConfigurationError,
-    LLMResponseError,
-    ask_llm,
+import ingest
+from rag_service import (
+    GroqConfigurationError,
+    GroqRequestError,
+    OllamaConfigurationError,
+    OllamaResponseError,
+    OllamaUnavailableError,
+    generate_answer,
+    refresh_knowledge_index,
 )
 from simulation import recommend_whatif, simulate
-from pathlib import Path
-import ingest
 from water.feed_link import check_feed
 from water.map_link import report_from_map
 from water.step3_scenarios import list_scenarios
 from water.step6_report import build_report
 
+load_dotenv(Path(__file__).with_name(".env"), override=False)
+
 app = FastAPI(title="Cyber Resilience Digital Twin")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 db.init_db()
+refresh_knowledge_index()
 
 
 class SimRequest(BaseModel):
-    attacked: list[str] = []
-    isolated: list[str] = []
-    manual_bypasses: list[str] = []
-    attack_times: dict[str, int] = {}
+    attacked: list[str] = Field(default_factory=list)
+    isolated: list[str] = Field(default_factory=list)
+    manual_bypasses: list[str] = Field(default_factory=list)
+    attack_times: dict[str, int] = Field(default_factory=dict)
     horizon: int = 300  # minutes
     crews: int = 2      # repair teams available
 
@@ -46,7 +55,6 @@ def run_simulation(req: SimRequest):
         db.load_graph(), req.attacked, req.isolated, req.horizon, req.crews,
         req.attack_times, req.manual_bypasses,
     )
-
 
 class WhatIfRequest(SimRequest):
     max_isolations: int = 2
@@ -71,53 +79,79 @@ def whatif_recommend(req: WhatIfRequest):
         top_k=req.top_k,
     )
 
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
 class AskRequest(SimRequest):
-    question: str
-    history: list[dict] = Field(default_factory=list)
+    question: str = Field(min_length=1, max_length=2000)
+    history: list[ChatMessage] = Field(default_factory=list)
     anonymize_labels: bool = False
+    provider: Literal["local", "groq"] | None = None
 
 
 @app.post("/api/ask")
-async def ask(req: AskRequest):
-    graph = db.load_graph()
-    sim_params = {
-        "attacked": req.attacked,
-        "isolated": req.isolated,
-        "attack_times": req.attack_times,
-        "horizon": req.horizon,
-        "crews": req.crews,
-    }
-    r = simulate(graph, req.attacked, req.isolated, req.horizon, req.crews, req.attack_times) if req.attacked else None
+def ask(req: AskRequest):
+    if not req.question.strip():
+        raise HTTPException(status_code=422, detail="Question must not be blank.")
 
-    try:
-        answer = await ask_llm(
-            question=req.question,
-            graph=graph,
-            sim_params=sim_params,
-            sim_result=r,
-            history=req.history,
-            anonymize_labels=req.anonymize_labels,
+    graph = db.load_graph()
+    simulation_result = (
+        simulate(
+            graph,
+            req.attacked,
+            req.isolated,
+            req.horizon,
+            req.crews,
+            req.attack_times,
+            req.manual_bypasses,
         )
-    except LLMConfigurationError as exc:
+        if req.attacked
+        else None
+    )
+    history = [
+        {"role": message.role, "content": message.content}
+        for message in req.history[-6:]
+    ]
+    provider = req.provider or os.getenv("AI_PROVIDER", "local").strip().lower()
+    if provider not in {"local", "groq"}:
+        raise HTTPException(
+            status_code=500,
+            detail="AI_PROVIDER must be set to 'local' or 'groq'.",
+        )
+    try:
+        result = generate_answer(
+            req.question.strip(),
+            graph,
+            simulation_result=simulation_result,
+            history=history,
+            anonymize_labels=req.anonymize_labels,
+            provider=provider,
+        )
+    except GroqConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except LLMResponseError as exc:
+    except GroqRequestError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    except httpx.HTTPStatusError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"LLM provider rejected the request (HTTP {exc.response.status_code}); check the API key and model.",
-        ) from exc
-    except httpx.RequestError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="Could not reach the LLM provider; check the URL and network connection.",
-        ) from exc
-    return {"answer": answer, "source": "llm"}
+    except OllamaConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except OllamaUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except OllamaResponseError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    return {
+        "answer": result["answer"],
+        "source": "llm",
+        "sources": result["sources"],
+        "provider": result["provider"],
+    }
 
 
 class IngestTextRequest(BaseModel):
     raw_text: str
-    isolated: list[str] = []
+    isolated: list[str] = Field(default_factory=list)
     horizon: int = 240
     crews: int = 2
 
@@ -190,7 +224,7 @@ def water_map(req: WaterMapRequest):
 
 
 class WaterFeedRequest(BaseModel):
-    lines: list[dict] = []
+    lines: list[dict] = Field(default_factory=list)
 
 
 @app.post("/api/water/feed")

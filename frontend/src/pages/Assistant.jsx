@@ -9,6 +9,7 @@ export default function Assistant({ attacked, isolated, crews, labels }) {
   ]);
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
+  const [provider, setProvider] = useState("local");
 
   const examples = [
     "What is the situation right now?",
@@ -21,10 +22,15 @@ export default function Assistant({ attacked, isolated, crews, labels }) {
     setMsgs((m) => [...m, { from: "me", text }]);
     setQ(""); setBusy(true);
     try {
-      const r = await ask(text, attacked, isolated, crews);
+      const history = msgs.slice(-6).map((message) => ({
+        role: message.from === "me" ? "user" : "assistant",
+        content: message.text,
+      }));
+      const r = await ask(text, attacked, isolated, crews, history, provider);
       setMsgs((m) => [...m, { from: "ai", text: r.answer }]);
     } catch (error) {
-      setMsgs((m) => [...m, { from: "ai", text: `⚠️ ${error.message}` }]);
+      const detail = error instanceof Error ? error.message : String(error);
+      setMsgs((m) => [...m, { from: "ai", text: `⚠️ ${detail}` }]);
     }
     setBusy(false);
   }
@@ -41,6 +47,19 @@ export default function Assistant({ attacked, isolated, crews, labels }) {
         </div>
       </div>
       <section className="card chat">
+        <label className="row wrap provider-select">
+          <span className="muted">Answer with</span>
+          <select value={provider} onChange={(event) => setProvider(event.target.value)}>
+            <option value="local">Local (Ollama)</option>
+            <option value="groq">Groq Cloud</option>
+          </select>
+        </label>
+        {provider === "groq" && (
+          <p className="hint">
+            Cloud mode sends your question, chat history, and retrieved context to Groq.
+            Check your model's price and account limits.
+          </p>
+        )}
         <div className="chat-msgs">
           {msgs.map((m, i) => <div key={i} className={"bubble " + m.from}>{m.text}</div>)}
           {busy && <div className="bubble ai muted">Thinking…</div>}

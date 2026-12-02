@@ -10,6 +10,12 @@ Hackathon challenge 2. A digital copy of a city water system: mark components as
 
 ## Run it (two terminals)
 
+**Windows one-click start:** from the project root, run:
+```
+.\start.ps1
+```
+It reuses Ollama if it is already running, starts it if needed, then opens the backend and frontend in separate PowerShell windows. If the model is missing, it prints the `ollama pull` command to run once. Stop any backend/frontend terminals you already started manually before using this launcher.
+
 **1. Backend**
 ```
 cd backend
@@ -40,6 +46,24 @@ npm install
 npm run dev
 ```
 Open the link it prints (usually http://localhost:5173).
+
+## AI assistant (local RAG or Groq Cloud)
+
+The assistant defaults to local Ollama. Install Ollama, then download the small Qwen model once:
+
+```
+ollama pull qwen2.5:1.5b
+```
+
+In the assistant, choose **Local (Ollama)** or **Groq Cloud**. Local mode uses `OLLAMA_BASE_URL` and `OLLAMA_MODEL`. Cloud mode uses `GROQ_API_KEY` (or the legacy `LLM_API_KEY`), `LLM_BASE_URL`, and `LLM_MODEL`, with `LLM_IS_LOCAL=false`. The API key stays in the backend and is never sent to the frontend.
+
+Copy settings from `backend/.env.example` into `backend/.env`. If `.env` already exists, preserve its contents and add only the settings you need; do not replace it. The example defaults to `AI_PROVIDER=local`. Before using Groq, check that your account can access the model you choose and verify its current price and limits in [Groq's model catalog](https://console.groq.com/docs/models) and [rate-limit documentation](https://console.groq.com/docs/rate-limits). No Groq model is preselected because access and pricing depend on the account; leaving `LLM_MODEL` blank keeps Cloud mode disabled with a clear setup error.
+
+Groq Cloud sends the question, recent chat history, retrieved documents, graph context, and simulation results to Groq. The UI warns about this when Cloud mode is selected. Provider failures do not silently switch to the other provider.
+
+The retrieval step uses SQLite FTS5 to search this README and Markdown files under `backend/knowledge/`. Add approved, non-secret reference documents there and restart the backend to re-index them. The current component graph is retrieved directly from `twin.db`, and scenario outcomes come from the deterministic simulator. No embedding model or separate vector database is needed for this small project.
+
+The chat does not append source names to answers; the API keeps retrieved-source metadata separately. Questions unrelated to the water-system digital twin are refused before either provider is called. If the selected provider is unavailable or misconfigured, the API reports an error instead of silently switching providers. On an 8 GB computer, keep other memory-heavy apps closed during the first local model load; generation speed depends on the CPU/GPU.
 
 ## How to use
 1. Go to **Digital Twin** → choose **🎯 Attack** → click a component (e.g. Office PC) → **▶ Run**
@@ -95,8 +119,9 @@ Overview · Digital Twin (map) · What-If (compare / find best isolation) · Rec
 |---|---|
 | `backend/seed.json` | The water system: components, network links, dependencies, delays |
 | `backend/simulation.py` | Attack spread, impact, repair/restore plan |
-| `backend/main.py` | API: `/api/graph`, `/api/simulate`, `/api/ask` (LLM-backed AI chat) |
+| `backend/main.py` | API: `/api/graph`, `/api/simulate`, `/api/whatif/recommend`, `/api/ask` |
 | `backend/db.py` | SQLite storage |
+| `backend/rag_service.py` | Local document retrieval and Ollama calls for `/api/ask` |
 | `frontend/src/App.jsx` | Sidebar + shared scenario state |
 | `frontend/src/pages/*.jsx` | One file per page |
 | `frontend/src/components/` | Map (`TwinMap.jsx`) and charts (`Charts.jsx`) |
@@ -110,7 +135,6 @@ To change the infrastructure: edit `seed.json`, delete `backend/twin.db`, restar
 - **dependencies** `[node, depends_on, minutes]`: if `depends_on` goes down, `node` goes down after `minutes`.
 
 ## Next ideas
-- Connect a real LLM to `/api/ask`
 - "React at minute X": isolate after a detection delay instead of at minute 0
 - Show people affected (e.g. residents without water) instead of only %
 - One-click demo scenarios

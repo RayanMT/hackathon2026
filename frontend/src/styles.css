@@ -168,7 +168,8 @@ select { min-width: 260px; }
 .chat-page { height: 100vh; }
 .chat { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 .chat-msgs { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-.bubble { max-width: 70%; padding: 10px 14px; border-radius: 12px; font-size: 14px; line-height: 1.5; }
+.provider-select { align-self: flex-start; }
+.bubble { max-width: 70%; padding: 10px 14px; border-radius: 12px; font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
 .bubble.ai { background: #16213a; align-self: flex-start; }
 .bubble.me { background: #1e3a8a; align-self: flex-end; }
 .chip-btn { background: #0b1325; border: 1px solid var(--border); color: var(--muted); border-radius: 999px; padding: 5px 12px; font-size: 12px; }
