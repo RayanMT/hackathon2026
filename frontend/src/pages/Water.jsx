@@ -206,7 +206,8 @@ export default function Water(props) {
                         <td><b>{s.name}</b></td>
                         <td className="mono">{T(s.fault)}</td>
                         <td className="mono">{until(s)}</td>
-                        <td className="mono">{T(s.ready)}{s.job?.type === "manual" && !s.map_safe && s.job.late_press == null ? " if pressed" : ""}</td>
+                        <td className="mono">{T(s.ready)}{s.job?.type === "manual" && !s.map_safe && s.job.late_press == null ? " if pressed"
+                          : s.map_safe && s.job?.pressed_at != null ? ` (pressed ${T(s.job.pressed_at)})` : ""}</td>
                         {s.job?.type === "manual" && !s.map_safe && s.job.late_press == null
                           ? <td className={now != null && now > s.empty - s.job.duration ? "red" : "orange"}>
                               {now != null && now > s.empty - s.job.duration ? "missed, " : ""}by T+{s.empty - s.job.duration}
@@ -215,7 +216,8 @@ export default function Water(props) {
                                 {now != null && now > s.empty - s.job.duration ? "Open now (late)" : "Open now"}</button>}</td>
                           : s.tankers?.spare && !s.in_time
                             ? <td className="orange">covered by spare tankers</td>
-                            : <td className={s.in_time ? "green" : "red"}>{s.kind === "check" ? "check" : s.job?.late_press != null ? `pressed late T+${s.job.late_press}` : s.margin === null ? "no fix" : `${s.margin} min`}</td>}
+                            : <td className={s.in_time ? "green" : "red"}>{s.kind === "check" ? "check" : s.late_gap ? `pressed late T+${s.job.late_press}: ${s.late_gap.what} T+${s.late_gap.from}–T+${s.late_gap.to} (${s.late_gap.minutes} min)${s.late_gap.help.length ? "" : ", nothing can save it"}`
+                              : s.job?.late_press != null ? `pressed late T+${s.job.late_press}` : s.margin === null ? "no fix" : `${s.margin} min`}</td>}
                         <td className="mono">{s.reduction ? (s.reduction.start === s.fault ? `now (${T(s.fault)})` : T(s.reduction.start)) : "–"}</td>
                         <td>{!s.tankers ? "–" : s.tankers.spare ? `spare at hospital, ${s.tankers.m3} m³ from ${T(s.tankers.from)}`
                           : `${s.tankers.count}: order ${s.tankers.order_by <= s.fault ? "now" : "by " + T(s.tankers.order_by)}, arrive ${T(s.tankers.from)}`}</td>

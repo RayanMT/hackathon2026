@@ -16,6 +16,8 @@ export const STATE = {
   isolated:    { color: "#94a3b8", text: "ISOLATED" },
   restored:    { color: "#16a34a", text: "WATER BACK" },    // Event Log only: the water plan's fix is ready
   power_back:  { color: "#16a34a", text: "POWER BACK" },    // Event Log only: the grid is repaired (example)
+  pressed:     { color: "#6366f1", text: "PRESSED" },       // Event Log only: the operator pressed a manual pipe / chlorination
+  manual_on:   { color: "#16a34a", text: "MANUAL ON" },     // Event Log only: it works, this place stays OK
 };
 
 export const MAX_T = 300; // minutes shown on the timeline (5 hours)
@@ -179,6 +181,24 @@ export function withWater(result, water) {
       const power = b.kind === "power";
       events.push({ t: b.at, node: b.node, state: power ? "power_back" : "restored",
                     event: power ? `back on: ${b.by}` : `water back on: ${b.by}` });
+    }
+  }
+  // the minute the operator pressed each manual pipe / chlorination, and what it did
+  for (const p of water.presses ?? []) {
+    if (!p.places.length) {
+      events.push({ t: p.at, node: p.valve, label: p.name, state: "pressed", event: `pressed, but it does not help: ${p.reason}` });
+      continue;
+    }
+    for (const pl of p.places) {
+      const g = pl.gap;    // pressed late: how long the place is without (safe) water
+      events.push({ t: p.at, node: pl.node, state: "pressed",
+                    event: pl.saved ? `${p.name} pressed: crew sent, ready T+${pl.ready}`
+                         : g ? `${p.name} pressed late: ${g.what} T+${g.from} to T+${g.to} (${g.minutes} min)`
+                               + (g.help.length ? `. Still possible: ${g.help.join("; ")}` : ". Nothing can save it now: we did not react in time")
+                         : `${p.name} pressed too late to stop the outage: water back T+${pl.ready}` });
+      if (pl.saved && pl.ready <= MAX_T) {
+        events.push({ t: pl.ready, node: pl.node, state: "manual_on", event: `${p.name} works: this place stays OK` });
+      }
     }
   }
   // when water tankers reach each place (the map colors it blue "on tankers" instead of red)

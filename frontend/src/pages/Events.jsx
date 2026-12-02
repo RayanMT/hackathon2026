@@ -17,7 +17,7 @@ export default function Events({ result, labels, time, go }) {
       <div className="page-head">
         <div>
           <h1>Event log</h1>
-          <p className="muted">Everything that fails if nobody reacts, and green "WATER BACK" rows from the EE water plan · faded rows are still in the future (T + {time} min)</p>
+          <p className="muted">Everything that fails if nobody reacts, green "WATER BACK" rows from the EE water plan, and "PRESSED" rows for the minute you opened a manual pipe / chlorination · faded rows are still in the future (T + {time} min)</p>
         </div>
       </div>
       <section className="card">
@@ -29,7 +29,7 @@ export default function Events({ result, labels, time, go }) {
               return (
                 <tr key={i} className={e.t > time ? "future" : ""}>
                   <td className="mono">T + {e.t}m</td>
-                  <td><b>{labels[e.node]}</b></td>
+                  <td><b>{labels[e.node] ?? e.label}</b></td>
                   <td>{e.event}</td>
                   <td><span className="badge" style={{ background: STATE[st].color }}>{STATE[st].text}</span></td>
                 </tr>
