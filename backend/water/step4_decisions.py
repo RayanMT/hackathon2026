@@ -400,6 +400,21 @@ def tanker_words(site, why):
     return f"Order {t['count']} water tankers by T+{t['order_by']} (arrive T+{t['from']})"
 
 
+def add_tankers(site, job, dry_at, parts, why):
+    """Tankers only if they arrive before the fix. If the fix comes first they would not help:
+    say how long the place has no water, and that nothing can bridge it."""
+    t = tankers_for(site, drinking_water(site["population"]), dry_at)
+    if job and t["from"] >= job["ready"]:
+        if job["ready"] > dry_at:
+            parts.append(f"No water at all from T+{dry_at} to T+{job['ready']} "
+                         f"({job['ready'] - dry_at} min): nothing can bridge it")
+        why.append(f"Tankers need {TANKER_ARRIVAL_MINUTES} min: they would arrive T+{t['from']}, "
+                   f"after the fix (T+{job['ready']}), so they are not ordered")
+        return
+    site["tankers"] = t
+    parts.append(tanker_words(site, why))
+
+
 def forecast(site, with_plan):
     """Tank volume at every minute of the scenario clock."""
     params, job, cut = site["params"], site["job"], site["reduction"]
@@ -548,11 +563,9 @@ def decide_site(site, manual):
         why.append(f"Closing the valves takes {VALVE_MINUTES} min. "
                    f"With half demand the water lasts until T+{cut['lasts_until']}")
         if job is None or cut["lasts_until"] < ready + SAFETY:
-            site["tankers"] = tankers_for(site, drinking_water(site["population"]), cut["lasts_until"])
-            parts.append(tanker_words(site, why))
+            add_tankers(site, job, cut["lasts_until"], parts, why)
     elif kind == "direct":
-        site["tankers"] = tankers_for(site, drinking_water(site["population"]), empty)
-        parts.append(tanker_words(site, why))
+        add_tankers(site, job, empty, parts, why)
         if margin is None or margin < 0:
             why.append("Nobody can fix it before the water stops")
     elif kind == "treatment":

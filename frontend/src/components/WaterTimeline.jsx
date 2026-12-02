@@ -104,7 +104,7 @@ function verdict(s, time) {
   if (s.job?.type === "manual") return ["⚠", "pipe just in time + backup", "var(--st-warning)"];
   if (s.ready === null) return ["✕", s.kind === "treatment" ? "no fix → warn residents" : "no fix → tankers", "var(--st-critical)"];
   if (s.job?.type === "grid") return ["✕", `tankers until grid T+${s.ready}`, "var(--st-critical)"];
-  return ["✕", s.tankers ? `late ${-s.margin} min → tankers` : `late ${-s.margin} min`, "var(--st-critical)"];
+  return ["✕", s.tankers ? `late ${-s.margin} min → tankers` : `late ${-s.margin} min · no water`, "var(--st-critical)"];
 }
 
 function tankerTip(s) {
