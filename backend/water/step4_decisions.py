@@ -321,7 +321,7 @@ def assign_jobs(sites, stops, nodes, crews, healthy=None, chlorine_at=None, can_
                 if job["manual"] in (pressed or {}):    # pressed, but the map did not save it: pressed too late
                     at = pressed[job["manual"]]
                     at = job["leave"] if at is None else max(job["leave"], at)
-                    job = {**job, "late_press": at, "leave": at, "ready": at + job["duration"]}
+                    job = {**job, "late_press": at, "pressed_at": at, "leave": at, "ready": at + job["duration"]}
                 jobs[job["pump"]] = job
                 done = [job]
                 pump = site["pumps"][0]
@@ -424,6 +424,48 @@ def decide_check(site):
                           "reason": "does not use a technician team"}])
 
 
+def late_gap(site, job, late, parts, why):
+    """Pressed late: the place has no water (or unsafe water) from the minute it ran out until the
+    help is ready. What can still be done FROM THE PRESS MINUTE? If nothing: say so."""
+    start, end = site["empty"], job["ready"]
+    grid = site.get("fallback")    # after a power outage the grid may come back before the late help
+    by_grid = grid is not None and grid["ready"] < end
+    if by_grid:
+        end = site["ready"] = grid["ready"]
+    unsafe = site["kind"] == "treatment"
+    gap = {"from": start, "to": end, "minutes": end - start, "by_grid": by_grid,
+           "what": "water quality not guaranteed" if unsafe else "no water", "help": []}
+    if by_grid:
+        parts.append(f"The grid is back first, at T+{end}")
+    parts.append(f"{gap['what'].capitalize()} from T+{start} to T+{end} ({gap['minutes']} min)")
+    if not unsafe:
+        # half demand: only while the tank still has water, and the valves take time to close
+        closed = late + VALVE_MINUTES
+        if site["kind"] == "tank" and closed < start:
+            lasts = closed + round((start - closed) / HALF)
+            site["reduction"] = {"start": late, "closed": closed, "lasts_until": lasts}
+            gap["help"].append(f"Reduce local demand to half NOW: the water lasts until T+{lasts}")
+        else:
+            why.append(f"Half demand does not help: closing the valves takes {VALVE_MINUTES} min "
+                       + ("and there is no tank here" if site["kind"] == "direct" else "and the tank is empty by then"))
+        # tankers ordered at the press minute
+        arrive = max(start, late + TANKER_ARRIVAL_MINUTES)
+        if arrive < end:
+            amount = drinking_water(site["population"])
+            site["tankers"] = {**amount, "from": arrive, "order_by": late, "spare": False, "gap": arrive - start}
+            gap["help"].append(f"Order {amount['count']} water tankers now (arrive T+{arrive})")
+        else:
+            why.append(f"Tankers need {TANKER_ARRIVAL_MINUTES} min: ordered now they arrive "
+                       f"T+{late + TANKER_ARRIVAL_MINUTES}, after the water is back")
+    if gap["help"]:
+        parts += gap["help"]
+    else:
+        parts.append("Nothing can save it now: we did not react in time")
+        if unsafe:    # cannot be saved, but people can be protected
+            parts.append(f"Warn residents to boil water until T+{end}")
+    site["late_gap"] = gap
+
+
 def decide_manual(site, job, why, parts):
     """Advice when a manual pipe or manual chlorination saves the place."""
     open_now = site.get("map_safe") is not None
@@ -431,12 +473,14 @@ def decide_manual(site, job, why, parts):
     pipe = job["donor"] is not None
     press_by = site["empty"] - job["duration"]
     if open_now:
-        parts[0] = f"{MANUAL_NAMES[job['manual']]} is open on the map, ready T+{job['ready']}"
-        why.append("The map counts this place as safe because of it")
+        parts[0] = f"{MANUAL_NAMES[job['manual']]} pressed T+{job['pressed_at']}: ready T+{job['ready']}"
+        why.append(f"Pressed T+{job['pressed_at']}, the crew needs {job['duration']} min. "
+                   "The map counts this place as safe because of it")
     elif late is not None:
-        parts[0] = f"{MANUAL_NAMES[job['manual']]} pressed late (T+{late}): water back T+{job['ready']}"
+        parts[0] = f"{MANUAL_NAMES[job['manual']]} pressed late (T+{late}): ready T+{job['ready']}"
         why.append(f"It had to be pressed by T+{press_by}. Pressed late, it cannot stop the outage, "
                    "it only brings the water back later")
+        late_gap(site, job, late, parts, why)
     else:
         parts[0] += f", ready T+{job['ready']}"
         why.append(f"Press it by T+{press_by}, so it is ready before the water runs out")
@@ -448,7 +492,7 @@ def decide_manual(site, job, why, parts):
     else:
         parts.append("Take water samples to confirm")
     parts.append("Repair the pump later" if pipe else "Repair the treatment plant later")
-    if site["kind"] in ("direct", "tank") and site["margin"] < SAFETY and not open_now and pipe:
+    if site["kind"] in ("direct", "tank") and site["margin"] < SAFETY and not open_now and pipe and late is None:
         site["tankers"] = tankers_for(site, drinking_water(site["population"]), site["empty"])
         parts.append("Backup: " + tanker_words(site, why))
         if late is None:
@@ -580,6 +624,8 @@ def make_actions(sites):
                 add(s, f"Order {t['count']} water tankers for {s['name']} (arrive T+{t['from']})", t["order_by"])
         if s["kind"] == "treatment" and not s["in_time"] and not (job and job["type"] == "manual"):
             add(s, "Warn residents: water quality", s["empty"])
+        if s["kind"] == "treatment" and s.get("late_gap"):    # chlorination pressed late: protect people
+            add(s, f"Warn residents to boil water until T+{s['late_gap']['to']}", s["late_gap"]["from"])
     first = {}    # one button can help two places: keep the line with the earliest deadline
     for a in sorted(actions, key=lambda a: (a["by"], a["priority"])):
         first.setdefault(a["text"], a)
@@ -605,8 +651,8 @@ def water_back(sites, marked):
             job = min(ways, key=lambda j: j["ready"]) if ways else None
         if s["kind"] == "check" or not job or (job["type"] == "manual" and job.get("late_press") is None):
             continue
-        if s["kind"] == "treatment" and CHLORINE in marked:    # quality also needs the sensor
-            continue
+        if s["kind"] == "treatment" and CHLORINE in marked and job["type"] != "manual":
+            continue    # a repaired plant still needs the sensor; manual chlorination does not (same as the map)
         if s["kind"] == "tank_attack":    # handled below: the valve must be open AND the tank must have water
             continue
         add(s["id"], job["ready"], job["action"])
@@ -630,6 +676,23 @@ def water_back(sites, marked):
     return sorted(back.values(), key=lambda b: b["at"])
 
 
+def press_log(sites, pressed):
+    """When each manual pipe / chlorination was pressed, and what it did: for the Event Log
+    and the timeline. A press that helps nobody says why (e.g. the neighbor's pump is down too)."""
+    out = []
+    for valve, at in (pressed or {}).items():
+        name = MANUAL_NAMES[valve]
+        places = [s for s in sites if (s.get("job") or {}).get("manual") == valve
+                  and (s.get("map_safe") or s["job"].get("late_press") is not None)]
+        no = [o["reason"] for s in sites for o in s.get("options", [])
+              if name in o["action"] and not o["possible"]]
+        out.append({"valve": valve, "name": name, "at": at if at is not None else 0,
+                    "places": [{"node": s["id"], "ready": s["job"]["ready"], "saved": bool(s.get("map_safe")),
+                                "gap": s.get("late_gap")} for s in places],
+                    "reason": None if places else (no[0] if no else "no place needs it now")})
+    return sorted(out, key=lambda p: p["at"])
+
+
 def make_plan(graph, stops, crews=2, manual=(), marked=None, healthy=None, chlorine_at=None, saved=None,
               can_save=None, generators=GENERATORS, pressed=None):
     """saved = {service: what the team's simulate() opened} (manual pipes / chlorination on the map).
@@ -645,10 +708,12 @@ def make_plan(graph, stops, crews=2, manual=(), marked=None, healthy=None, chlor
         info = (saved or {}).get(site["id"])
         if info and site["kind"] != "soroka":
             donor = info["donor_pump"] if info["bypass"] in MANUAL_BYPASS_LINKS else None
+            at = (pressed or {}).get(info["bypass"])    # the minute it was pressed (the crew starts then)
+            leave = info["fault_at"] if at is None else max(info["fault_at"], at)
             site["map_safe"] = {"pump": site["pumps"][0], "action": f"{MANUAL_NAMES[info['bypass']]} is open",
                                 "type": "manual", "manual": info["bypass"], "donor": donor,
-                                "leave": info["fault_at"], "duration": info["ready_at"] - info["fault_at"],
-                                "ready": info["ready_at"]}
+                                "leave": leave, "duration": info["ready_at"] - leave,
+                                "ready": info["ready_at"], "pressed_at": leave if at is None else at}
     resources = assign_jobs(broken, stops, nodes, crews, healthy, chlorine_at, can_save, generators, pressed)
     for site in broken:
         decide_site(site, manual)
@@ -664,4 +729,5 @@ def make_plan(graph, stops, crews=2, manual=(), marked=None, healthy=None, chlor
     for rank, site in enumerate(sites, start=1):
         site["priority"] = rank
     return {"sites": sites, "resources": resources, "soroka_risk": find_soroka_risk(graph, stops),
-            "actions": make_actions(sites), "restored": water_back(sites, marked)}
+            "actions": make_actions(sites), "restored": water_back(sites, marked),
+            "presses": press_log(sites, pressed)}

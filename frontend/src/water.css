@@ -18,13 +18,14 @@
 .wt-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
 .wt-legend i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .wt-legend .half { background: repeating-linear-gradient(45deg, var(--st-warning) 0 3px, #0b1220 3px 6px); }
-.wt-legend .fix { width: 10px; height: 10px; transform: rotate(45deg); background: var(--st-good); border: 2px solid #0b1220; }
-.wt-legend .fix.waiting { background: #0b1220; border-color: var(--st-good); }
 .wt-bar-label { fill: #052e16; font-size: 11px; font-weight: 700; pointer-events: none; }
 .wt-tanker { fill: #38bdf8; stroke: #0b1220; stroke-width: 2; }
 .wt-legend .tanker { width: 10px; height: 10px; border-radius: 50%; background: #38bdf8; }
+.wt-pressed line { stroke: #e0e7ff; stroke-width: 2; }       /* the minute the operator pressed it */
+.wt-pressed circle { fill: #818cf8; stroke: #0b1220; stroke-width: 1; }
+.wt-icon { vertical-align: -3px; margin-right: 5px; }
 .wt-press { cursor: pointer; }
-.wt-press:hover rect:last-child { fill: #14532d; }
+.wt-press:hover .wt-mark { fill: #14532d; }
 .open-now { margin-left: 6px; padding: 2px 8px; font-size: 12px; }
 
 .chip.green { background: #052e16; color: #86efac; border-color: #166534; }

@@ -8,11 +8,32 @@ const x = (t) => NAME + (Math.max(0, Math.min(END, t)) / END) * (W - NAME - VERD
 
 // A manual pipe / manual chlorination that the engine suggests but nobody opened yet.
 // Until it is open the place is NOT fixed, the same as the city map shows it.
-// Click the hollow diamond to open it (same as the button on the Be'er Sheva Map).
+// Click the hollow shape to open it (same as the button on the Be'er Sheva Map):
+//   diamond ◇ = manual pipe from a neighbor, triangle △ = manual chlorination.
+// Hollow = not pressed yet, filled = pressed, grey dashed = the last minute has passed.
 const waiting = (s) => s.job?.type === "manual" && !s.map_safe && s.job.late_press == null;
 const pressBy = (s) => s.empty - s.job.duration;
 const missed = (s, time) => waiting(s) && time != null && time > pressBy(s);
 const WHAT = { valve_south_to_north: "open the pipe", valve_north_to_south: "open the pipe", manual_chlorination: "start chlorination" };
+const chlorine = (s) => s.job?.type === "manual" && s.job.manual === "manual_chlorination";
+const PIPE_MIN = 15, CHLORINE_MIN = 45;    // crew minutes, the same as simulation.py (for the legend)
+
+// the shape at the minute the help is ready: triangle for chlorination, diamond for everything else
+function Mark({ cx, cy, tri, fill, stroke, dash, children }) {
+  return tri
+    ? <path className="wt-mark" d={`M ${cx} ${cy - 8} L ${cx + 8} ${cy + 6} L ${cx - 8} ${cy + 6} Z`} fill={fill}
+        stroke={stroke} strokeDasharray={dash} strokeWidth={2} strokeLinejoin="round">{children}</path>
+    : <rect className="wt-mark" x={cx - 6} y={cy - 6} width={12} height={12} transform={`rotate(45 ${cx} ${cy})`} fill={fill}
+        stroke={stroke} strokeDasharray={dash} strokeWidth={2}>{children}</rect>;
+}
+// small shapes for the legend
+const Icon = ({ tri, filled, dot }) => (
+  <svg width="15" height="15" viewBox="-2 -2 18 18" className="wt-icon" aria-hidden="true">
+    {dot ? <><line x1="7" x2="7" y1="4" y2="14" stroke="#e0e7ff" strokeWidth="2" /><circle cx="7" cy="4" r="3.5" fill="#818cf8" /></>
+      : <Mark cx={7} cy={tri ? 8 : 7} tri={tri} fill={filled ? "var(--st-good)" : "#0b1220"}
+          stroke={filled ? "#0b1220" : "var(--st-good)"} />}
+  </svg>
+);
 
 // the word written on a green bar: who brought the water back
 function who(job, viaGrid) {
@@ -62,7 +83,8 @@ function rawSegments(s) {
     out.push([s.fault, lasts, "draining", "the tank is draining"]);
     out.push([lasts, fixed, "dry", lost]);
   }
-  if (s.ready !== null) out.push([s.ready, END, "fixed", `water back: ${s.job?.action ?? ""}`, who(s.job)]);
+  if (s.ready !== null) out.push([s.ready, END, "fixed", s.late_gap?.by_grid ? "water back: the grid is repaired"
+                                    : `water back: ${s.job?.action ?? ""}`, who(s.job, s.late_gap?.by_grid)]);
   return out;
 }
 
@@ -71,9 +93,12 @@ function verdict(s, time) {
   if (s.kind === "tank_attack") return s.in_time ? ["✓", "valve open by hand in time", "var(--st-good)"]
                                                  : ["⚠", `spare tankers until T+${s.ready}`, "var(--st-warning)"];
   if (missed(s, time)) return ["✕", s.fallback ? `missed · grid at T+${s.fallback.ready}` : `missed (by T+${pressBy(s)})`, "var(--st-critical)"];
-  if (waiting(s)) return ["⚠", `click ◇ by T+${pressBy(s)}`, "var(--st-warning)"];
-  if (s.job?.late_press != null) return ["⚠", `pressed late · back T+${s.ready}`, "var(--st-warning)"];
-  if (s.map_safe) return ["✓", s.job?.donor ? "safe: pipe is open" : "safe: chlorination on", "var(--st-good)"];
+  if (waiting(s)) return ["⚠", `click ${chlorine(s) ? "△" : "◇"} by T+${pressBy(s)}`, "var(--st-warning)"];
+  if (s.late_gap) return s.late_gap.help.length    // pressed late: how long without (safe) water
+    ? ["⚠", `late press · ${s.late_gap.minutes} min ${s.kind === "treatment" ? "unsafe" : "dry"}, see plan`, "var(--st-warning)"]
+    : ["✕", `late press · ${s.late_gap.minutes} min ${s.kind === "treatment" ? "unsafe" : "no water"}`, "var(--st-critical)"];
+  if (s.job?.late_press != null) return ["⚠", `late press T+${s.job.pressed_at} · back T+${s.ready}`, "var(--st-warning)"];
+  if (s.map_safe) return ["✓", `pressed T+${s.job.pressed_at} · ${s.job.donor ? "pipe open" : "chlorine on"} T+${s.ready}`, "var(--st-good)"];
   if (s.in_time) return ["✓", `OK, ${s.margin} min to spare`, "var(--st-good)"];
   if (s.reduction && s.ready !== null && s.reduction.lasts_until >= s.ready + SAFETY) return ["⚠", `late ${-s.margin} min → half demand`, "var(--st-warning)"];
   if (s.job?.type === "manual") return ["⚠", "pipe just in time + backup", "var(--st-warning)"];
@@ -141,25 +166,36 @@ export default function WaterTimeline({ sites, time, onPick, picked, onPress }) 
                   <title>{`${s.name}: half demand from T+${s.reduction.start} (valves closed T+${s.reduction.closed})`}</title>
                 </rect>
               )}
+              {s.job?.pressed_at != null && s.job.pressed_at <= END && (    // the minute you pressed it
+                <g className="wt-pressed">
+                  <line x1={x(s.job.pressed_at)} x2={x(s.job.pressed_at)} y1={y + 1} y2={y + 19} />
+                  <circle cx={x(s.job.pressed_at)} cy={y} r={3.5} />
+                  <title>{`You pressed it at T+${s.job.pressed_at}. The crew needs ${s.job.duration} min after `
+                          + `${s.job.leave > s.job.pressed_at ? `the fault (T+${s.job.leave})` : "the press"}: ready T+${s.ready}.`}</title>
+                </g>
+              )}
               {s.ready !== null && s.ready <= END && (
                 <g className={press ? "wt-press" : undefined}
                    onClick={press ? (e) => { e.stopPropagation(); onPress(s.job.manual); } : undefined}>
                   {press && <rect x={x(s.ready) - 12} y={y - 2} width={24} height={24} fill="transparent" />}
-                  <rect x={x(s.ready) - 6} y={y + 4} width={12} height={12} transform={`rotate(45 ${x(s.ready)} ${y + 10})`}
+                  <Mark cx={x(s.ready)} cy={y + 10} tri={chlorine(s)}
                     fill={waiting(s) ? "#0b1220" : "var(--st-good)"}
                     stroke={late ? "#94a3b8" : waiting(s) ? "var(--st-good)" : "#0b1220"}
-                    strokeDasharray={late ? "2 2" : undefined} strokeWidth={2}>
+                    dash={late ? "2 2" : undefined}>
                     <title>{late
                       ? `Missed: it had to be pressed by T+${pressBy(s)}. Click to open it now: it cannot stop the outage, but the water comes back about T+${time + s.job.duration}.`
                       : waiting(s)
-                        ? `Click to ${WHAT[s.job.manual]} now (${s.job.action}). Ready T+${s.ready}. Do it by T+${pressBy(s)}.`
+                        ? `Click to ${WHAT[s.job.manual]} now (${s.job.action}, ${s.job.duration} min). Ready T+${s.ready}. Do it by T+${pressBy(s)}.`
                         : `${s.name}: help ready T+${s.ready} (${s.job?.action ?? ""})`}</title>
-                  </rect>
+                  </Mark>
                 </g>
               )}
-              <text x={W - VERDICT + 12} y={y + 14} className="wt-verdict">
-                <tspan fill={color}>{icon}</tspan> {words}
-              </text>
+              <g>
+                {s.advice && <title>{s.advice}</title>}
+                <text x={W - VERDICT + 12} y={y + 14} className="wt-verdict">
+                  <tspan fill={color}>{icon}</tspan> {words}
+                </text>
+              </g>
             </g>
           );
         })}
@@ -177,8 +213,11 @@ export default function WaterTimeline({ sites, time, onPick, picked, onPress }) 
         <span><i style={{ background: "var(--st-critical)" }} />no water at all</span>
         <span><i style={{ background: "#38bdf8" }} />on tankers (tap dry)</span>
         <span><i style={{ background: "var(--st-good)" }} />water back (the word says who)</span>
-        <span><i className="fix" />help ready</span>
-        <span><i className="fix waiting" />click to open the pipe / chlorination</span>
+        <span><Icon filled />help ready</span>
+        <span><Icon />Manual Pipe {PIPE_MIN}m: click to open</span>
+        <span><Icon tri />Manual Chlorination {CHLORINE_MIN}m: click to start</span>
+        <span>filled = pressed · grey dashed = too late</span>
+        <span><Icon dot />the minute you pressed it</span>
         <span>Hover for details · click a row to open it below</span>
       </div>
     </>
