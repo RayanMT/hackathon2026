@@ -1,7 +1,7 @@
 # Link to the team's map: take the stop time of every pump from simulate()
 from simulation import RECONNECT_MINUTES
 from water.step4_decisions import (
-    CHLORINE, HOSPITAL, NO_POWER, QUALITY, SOROKA_TANK, TECHNICIAN_MINUTES, TREATMENT, make_plan,
+    CHLORINE, HOSPITAL, MANUAL_NAMES, NO_POWER, QUALITY, SOROKA_TANK, TECHNICIAN_MINUTES, TREATMENT, make_plan,
 )
 from water.step6_report import empty_report
 
@@ -39,13 +39,29 @@ def find_marked(graph, status):
     return marked
 
 
-def report_from_map(graph, status, crews=2):
+def report_from_map(graph, status, crews=2, bypass_effects=None, can_save=None):
+    """bypass_effects = what simulate() says the open manual pipes / chlorination did.
+    can_save(valve, service) = would simulate() save this place if the valve is opened too."""
     report = empty_report("Scenario from the map")
+    labels = {n["id"]: n["label"] for n in graph["nodes"]}
     pumps = [n["id"] for n in graph["nodes"]
              if n["id"].startswith("plc_pump_") or n["id"] == TREATMENT]
     stops = {p: s for p in pumps if (s := pump_stop(graph, status, p))}
     manual = [p for p in pumps if status[p]["state"] in ("compromised", "isolated")]
-    report.update(make_plan(graph, stops, crews, manual, find_marked(graph, status)))
+    healthy = {p for p in pumps if status[p]["state"] == "ok"}
+    chlorine_at = status[CHLORINE]["down_at"] if status[CHLORINE]["state"] != "ok" else None
+    effects = bypass_effects or {}
+    saved = {svc: e for svc, e in effects.items() if e.get("role") != "donor_50pct"}
+    report.update(make_plan(graph, stops, crews, manual, find_marked(graph, status),
+                            healthy, chlorine_at, saved, can_save))
+
+    for svc, e in effects.items():    # the neighbor that gives water also goes to half demand
+        if e.get("role") == "donor_50pct":
+            report["notes"].append(f"{labels[svc]}: half demand from T+{e['ready_at']}. It shares its water "
+                                   f"through {MANUAL_NAMES[e['bypass']]} ({e['used_m3h']} of {e['capacity_m3h']} m3/h)")
+            report["actions"].append({"place": labels[svc], "text": f"Half demand in {labels[svc]} (gives water)",
+                                      "by": e["ready_at"], "priority": 90})
+    report["actions"].sort(key=lambda a: (a["priority"], a["by"]))
 
     if status[SUBSTATION]["state"] == "isolated":
         report["notes"].append(f"The substation was isolated on purpose. First, if it is safe, reconnect it "

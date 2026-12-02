@@ -164,18 +164,29 @@ def water_scenario(name: str):
 
 class WaterMapRequest(SimRequest):
     status: dict | None = None    # the result already shown on the map, so both pages agree
+    bypass_effects: dict | None = None    # what the open manual pipes did in that result
 
 
 @app.post("/api/water/map")
 def water_map(req: WaterMapRequest):
     graph = db.load_graph()
     crews = max(1, req.crews)
-    status = req.status or simulate(graph, req.attacked, req.isolated, req.horizon,
-                                    crews, req.attack_times)["status"]
+    status, effects = req.status, req.bypass_effects
+    if status is None:
+        sim = simulate(graph, req.attacked, req.isolated, req.horizon, crews,
+                       req.attack_times, req.manual_bypasses)
+        status, effects = sim["status"], sim["bypass_effects"]
     missing = [n["id"] for n in graph["nodes"] if n["id"] not in status]
     if missing:
         raise HTTPException(400, f"Status is missing nodes: {missing[:3]}")
-    return report_from_map(graph, status, crews)
+
+    def can_save(valve, service):
+        """Ask the team's simulate(): does opening this valve too save the place?"""
+        with_valve = sorted(set(req.manual_bypasses) | {valve})
+        return service in simulate(graph, req.attacked, req.isolated, req.horizon, crews,
+                                   req.attack_times, with_valve)["bypass_effects"]
+    known = bool(req.attacked or req.isolated)    # we know the scenario, not only its result
+    return report_from_map(graph, status, crews, effects, can_save if known else None)
 
 
 class WaterFeedRequest(BaseModel):

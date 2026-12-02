@@ -6,7 +6,7 @@ from water.step5_sensor_check import check_sensor
 
 
 def empty_report(title):
-    return {"title": title, "sites": [], "resources": None, "soroka_risk": None, "notes": []}
+    return {"title": title, "sites": [], "resources": None, "soroka_risk": None, "notes": [], "actions": []}
 
 
 def build_report(graph, name):
