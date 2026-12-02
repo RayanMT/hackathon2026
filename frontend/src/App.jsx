@@ -6,6 +6,7 @@ import CityMapPage from "./pages/CityMapPage";
 import FeedIngestPage from "./pages/FeedIngestPage";
 import WhatIf from "./pages/WhatIf";
 import Recovery from "./pages/Recovery";
+import Water from "./pages/Water";
 import Events from "./pages/Events";
 import Assets from "./pages/Assets";
 import Assistant from "./pages/Assistant";
@@ -17,6 +18,7 @@ const PAGES = [
   { id: "feed",     icon: "IN", name: "Data Feed" },
   { id: "whatif",   icon: "🧪", name: "What-If" },
   { id: "recovery", icon: "🛠️", name: "Recovery" },
+  { id: "water",    icon: "💧", name: "Water" },
   { id: "events",   icon: "📋", name: "Event Log" },
   { id: "assets",   icon: "🏗️", name: "Assets" },
   { id: "ai",       icon: "🤖", name: "AI Assistant" },
@@ -50,27 +52,21 @@ export default function App() {
     fetchPresets().then(setFeedPresets).catch(() => setFeedPresets([]));
   }, []);
 
-  // Simulation playback clock
+  // Simulation playback clock (runs smoothly up to MAX_T = 300 min)
   useEffect(() => {
     if (!playing) return;
     const id = setInterval(() => {
-      setTime((t) => (t >= MAX_T ? (setPlaying(false), MAX_T) : t + 2));
-    }, 60);
+      setTime((t) => (t >= MAX_T ? (setPlaying(false), MAX_T) : t + 1));
+    }, 80);
     return () => clearInterval(id);
   }, [playing]);
 
-  // Live telemetry stream ticker (keeps running even while viewing Be'er Sheva Map or Digital Twin!)
+  // Live telemetry stream ticker (pure state update; hands off smoothly to post-attack tank clock at end!)
   useEffect(() => {
     if (!feedStreaming || !feedReport) return;
     const maxLines = feedReport.lines?.length || 0;
     const id = setInterval(() => {
-      setFeedCursor((c) => {
-        if (c >= maxLines) {
-          setFeedStreaming(false);
-          return maxLines;
-        }
-        return c + 1;
-      });
+      setFeedCursor((c) => (c >= maxLines ? maxLines : c + 1));
     }, feedSpeedMs);
     return () => clearInterval(id);
   }, [feedStreaming, feedReport, feedSpeedMs]);
@@ -80,41 +76,52 @@ export default function App() {
     [feedReport, feedCursor]
   );
 
-  const feedAttackedSoFar = useMemo(() => {
+  const { feedAttackedSoFar, feedAttackTimesSoFar } = useMemo(() => {
     const seen = new Set();
     const out = [];
+    const times = {};
     for (const d of feedDetectionsSoFar) {
       if (!seen.has(d.node_id)) {
         seen.add(d.node_id);
         out.push(d.node_id);
+        times[d.node_id] = d.line_no; // actual timeline minute when this attack arrives
       }
     }
-    return out;
+    return { feedAttackedSoFar: out, feedAttackTimesSoFar: times };
   }, [feedDetectionsSoFar]);
+
+  // Unified real timeline clock: L0..L100 -> T+0m..T+100m, then continues smoothly T+100m -> T+300m for tank depletion!
+  useEffect(() => {
+    if (!feedReport) return;
+    const maxLines = feedReport.lines?.length || 0;
+    setTime(Math.min(MAX_T, feedCursor));
+    if (feedCursor >= maxLines && feedStreaming) {
+      setFeedStreaming(false);
+      setPlaying(true);
+    } else {
+      setPlaying(false);
+    }
+  }, [feedCursor, feedReport]);
 
   // Whenever the live stream crosses a new attack line (or is scrubbed back), auto-sync the Twin & Map!
   useEffect(() => {
     if (!feedReport) return;
-    const key = `${feedAttackedSoFar.join(",")}|${isolated.join(",")}|${crews}`;
+    const key = `${feedAttackedSoFar.map((id) => `${id}@${feedAttackTimesSoFar[id]}`).join(",")}|${isolated.join(",")}|${crews}`;
     if (key === lastFeedAttackKeyRef.current) return;
     lastFeedAttackKeyRef.current = key;
 
     setAttacked(feedAttackedSoFar);
     if (!feedAttackedSoFar.length) {
       setResult(null);
-      setPlaying(false);
-      setTime(0);
       return;
     }
     let cancelled = false;
-    simulate(feedAttackedSoFar, isolated, crews).then((sim) => {
+    simulate(feedAttackedSoFar, isolated, crews, feedAttackTimesSoFar).then((sim) => {
       if (cancelled) return;
       setResult(sim);
-      setTime((prev) => (prev === 0 || prev >= MAX_T ? 35 : prev));
-      setPlaying(true);
     });
     return () => { cancelled = true; };
-  }, [feedAttackedSoFar, isolated, crews, feedReport]);
+  }, [feedAttackedSoFar, feedAttackTimesSoFar, isolated, crews, feedReport]);
 
   function startFeedFromData(data) {
     lastFeedAttackKeyRef.current = "__reset__";
@@ -252,6 +259,7 @@ export default function App() {
         {page === "feed" && <FeedIngestPage {...shared} />}
         {page === "whatif" && <WhatIf {...shared} />}
         {page === "recovery" && <Recovery {...shared} />}
+        {page === "water" && <Water {...shared} />}
         {page === "events" && <Events {...shared} />}
         {page === "assets" && <Assets {...shared} />}
         {page === "ai" && <Assistant {...shared} />}

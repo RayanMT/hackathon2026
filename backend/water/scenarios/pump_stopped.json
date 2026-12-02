@@ -1,0 +1,10 @@
+{
+  "title": "Pump stopped by command (SW)",
+  "site": "plc_pump_sw",
+  "fault_minute": 10,
+  "changes": {
+    "command": "OFF",
+    "current": 0,
+    "flow_m3h": 0
+  }
+}

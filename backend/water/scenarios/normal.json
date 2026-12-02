@@ -1,0 +1,6 @@
+{
+  "title": "Normal day (SW)",
+  "site": "plc_pump_sw",
+  "fault_minute": 10,
+  "changes": {}
+}

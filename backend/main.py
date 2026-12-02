@@ -9,6 +9,10 @@ from simulation import simulate
 from fastapi import HTTPException
 from pathlib import Path
 import ingest
+from water.feed_link import check_feed
+from water.map_link import report_from_map
+from water.step3_scenarios import list_scenarios
+from water.step6_report import build_report
 
 app = FastAPI(title="Cyber Resilience Digital Twin")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -19,6 +23,7 @@ db.init_db()
 class SimRequest(BaseModel):
     attacked: list[str] = []
     isolated: list[str] = []
+    attack_times: dict[str, int] = {}
     horizon: int = 240  # minutes
     crews: int = 2      # repair teams available
 
@@ -30,8 +35,7 @@ def get_graph():
 
 @app.post("/api/simulate")
 def run_simulation(req: SimRequest):
-    return simulate(db.load_graph(), req.attacked, req.isolated, req.horizon, req.crews)
-
+    return simulate(db.load_graph(), req.attacked, req.isolated, req.horizon, req.crews, req.attack_times)
 
 class AskRequest(SimRequest):
     question: str
@@ -90,6 +94,43 @@ def ingest_preset_endpoint(name: str, req: SimRequest):
     report = ingest.ingest_adapter(ingest.FileFeedAdapter(path), graph)
     sim = simulate(graph, report["attacked_nodes"], req.isolated, req.horizon, req.crews) if report["attacked_nodes"] else None
     return {**report, "simulation": sim}
+
+
+@app.get("/api/water/scenarios")
+def water_scenarios():
+    return list_scenarios()
+
+
+@app.get("/api/water/scenario/{name}")
+def water_scenario(name: str):
+    if name not in [s["name"] for s in list_scenarios()]:
+        raise HTTPException(404, "Unknown scenario")
+    return build_report(db.load_graph(), name)
+
+
+class WaterMapRequest(SimRequest):
+    status: dict | None = None    # the result already shown on the map, so both pages agree
+
+
+@app.post("/api/water/map")
+def water_map(req: WaterMapRequest):
+    graph = db.load_graph()
+    crews = max(1, req.crews)
+    status = req.status or simulate(graph, req.attacked, req.isolated, req.horizon,
+                                    crews, req.attack_times)["status"]
+    missing = [n["id"] for n in graph["nodes"] if n["id"] not in status]
+    if missing:
+        raise HTTPException(400, f"Status is missing nodes: {missing[:3]}")
+    return report_from_map(graph, status, crews)
+
+
+class WaterFeedRequest(BaseModel):
+    lines: list[dict] = []
+
+
+@app.post("/api/water/feed")
+def water_feed(req: WaterFeedRequest):
+    return check_feed(db.load_graph(), req.lines)
 
 
 @app.post("/api/reset")

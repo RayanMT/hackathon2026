@@ -16,17 +16,17 @@ export const STATE = {
   isolated:    { color: "#94a3b8", text: "ISOLATED" },
 };
 
-export const MAX_T = 240; // minutes shown on the timeline
+export const MAX_T = 300; // minutes shown on the timeline (5 hours)
 
 export async function fetchGraph() {
   return (await fetch("/api/graph")).json();
 }
 
-export async function simulate(attacked, isolated, crews) {
+export async function simulate(attacked, isolated, crews, attackTimes = {}) {
   const r = await fetch("/api/simulate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ attacked, isolated, crews }),
+    body: JSON.stringify({ attacked, isolated, crews, horizon: MAX_T, attack_times: attackTimes }),
   });
   return r.json();
 }
@@ -41,33 +41,6 @@ export async function ask(question, attacked, isolated, crews) {
   return r.json();
 }
 
-// Visual state of node `id` at minute `time`: "isolated" | "compromised" | "down" | null
-export function stateAt(result, id, time) {
-  const s = result?.status[id];
-  if (!s || s.state === "ok") return null;
-  if (s.state === "isolated") return "isolated";
-  if (s.compromised_at != null && s.compromised_at <= time) return "compromised";
-  if (s.down_at != null && s.down_at <= time) return "down";
-  return null;
-}
-
-// Is node `id` broken at minute `time` in this result?
-export function isBroken(result, id, time) {
-  return stateAt(result, id, time) !== null;
-}
-
-// Weighted % of services down at minute `time`
-export function impactAt(graph, result, time) {
-  const services = graph.nodes.filter((n) => n.type === "service");
-  const total = services.reduce((a, s) => a + s.criticality, 0) || 1;
-  const lost = services.filter((s) => isBroken(result, s.id, time));
-  return { pct: Math.round((100 * lost.reduce((a, s) => a + s.criticality, 0)) / total), lost, services };
-}
-
-export function planEnd(result) {
-  const R = result?.restoration;
-  return R ? Math.max(R.time_to_100 || 0, ...R.plan.map((p) => p.end), 10) : 0;
-}
 export async function fetchPresets() {
   const r = await fetch("/api/feeds");
   return r.ok ? r.json() : [];
@@ -91,4 +64,49 @@ export async function ingestPreset(name, isolated = [], crews = 2) {
   });
   if (!r.ok) throw new Error((await r.json()).detail || "Preset ingest failed");
   return r.json();
+}
+
+// Visual state of node `id` at minute `time`: "isolated" | "compromised" | "down" | null
+export function stateAt(result, id, time) {
+  const s = result?.status[id];
+  if (!s || s.state === "ok") return null;
+  if (s.state === "isolated") return "isolated";
+  if (s.compromised_at != null && s.compromised_at <= time) return "compromised";
+  if (s.down_at != null && s.down_at <= time) return "down";
+  return null;
+}
+
+// Water decisions page
+async function getJson(url, options) {
+  const r = await fetch(url, options);
+  if (!r.ok) throw new Error("Water endpoint not available");
+  return r.json();
+}
+export const fetchWaterScenarios = () => getJson("/api/water/scenarios");
+export const fetchWaterScenario = (name) => getJson("/api/water/scenario/" + name);
+const postJson = (url, body) => getJson(url, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+// send the result that is on the screen, so the Water page always agrees with the map
+export const fetchWaterFromMap = (result, crews) => postJson("/api/water/map", { status: result.status, crews });
+export const fetchWaterFeed = (lines) => postJson("/api/water/feed", { lines });
+
+// Is node `id` broken at minute `time` in this result?
+export function isBroken(result, id, time) {
+  return stateAt(result, id, time) !== null;
+}
+
+// Weighted % of services down at minute `time`
+export function impactAt(graph, result, time) {
+  const services = graph.nodes.filter((n) => n.type === "service");
+  const total = services.reduce((a, s) => a + s.criticality, 0) || 1;
+  const lost = services.filter((s) => isBroken(result, s.id, time));
+  return { pct: Math.round((100 * lost.reduce((a, s) => a + s.criticality, 0)) / total), lost, services };
+}
+
+export function planEnd(result) {
+  const R = result?.restoration;
+  return R ? Math.max(R.time_to_100 || 0, ...R.plan.map((p) => p.end), 10) : 0;
 }
