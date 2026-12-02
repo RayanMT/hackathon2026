@@ -1,7 +1,7 @@
 # Link to the team's map: take the stop time of every pump from simulate()
 from simulation import RECONNECT_MINUTES
 from water.step4_decisions import (
-    CHLORINE, HOSPITAL, MANUAL_NAMES, NO_POWER, QUALITY, SOROKA_TANK, TECHNICIAN_MINUTES, TREATMENT, make_plan,
+    CHART_MINUTES, CHLORINE, GENERATORS, GRID_REPAIR_MINUTES, HOSPITAL, MANUAL_NAMES, NO_POWER, QUALITY, SOROKA_TANK, TECHNICIAN_MINUTES, TREATMENT, make_plan,
 )
 from water.step6_report import empty_report
 
@@ -39,7 +39,26 @@ def find_marked(graph, status):
     return marked
 
 
-def report_from_map(graph, status, crews=2, bypass_effects=None, can_save=None):
+def power_back(graph, status):
+    """The grid is repaired GRID_REPAIR_MINUTES after the substation fell (example value).
+    Then the substation and everything that was down ONLY for lack of power works again.
+    A hacked or isolated controller stays as it is: power alone does not clean it."""
+    power = status[SUBSTATION]
+    if power["state"] == "ok":
+        return []
+    grid_at = power["down_at"] + GRID_REPAIR_MINUTES
+    back = [{"node": SUBSTATION, "at": grid_at, "by": "power company repaired the grid", "kind": "power"}]
+    for d in graph["dependencies"]:
+        node = d["node"]
+        if d["depends_on"] == SUBSTATION and status[node]["state"] == "down" and node != HOSPITAL_POWER:
+            back.append({"node": node, "at": grid_at + d["minutes"], "by": "power is back", "kind": "power"})
+    if status[HOSPITAL_POWER]["state"] == "down":    # both the grid and the hospital generator were down
+        back.append({"node": HOSPITAL_POWER, "at": grid_at + 1, "by": "power is back", "kind": "power"})
+    return [b for b in back if b["at"] <= CHART_MINUTES]
+
+
+def report_from_map(graph, status, crews=2, bypass_effects=None, can_save=None, generators=GENERATORS,
+                    pressed=None):
     """bypass_effects = what simulate() says the open manual pipes / chlorination did.
     can_save(valve, service) = would simulate() save this place if the valve is opened too."""
     report = empty_report("Scenario from the map")
@@ -53,7 +72,9 @@ def report_from_map(graph, status, crews=2, bypass_effects=None, can_save=None):
     effects = bypass_effects or {}
     saved = {svc: e for svc, e in effects.items() if e.get("role") != "donor_50pct"}
     report.update(make_plan(graph, stops, crews, manual, find_marked(graph, status),
-                            healthy, chlorine_at, saved, can_save))
+                            healthy, chlorine_at, saved, can_save, generators, pressed))
+    report["restored"] += power_back(graph, status)
+    report["restored"].sort(key=lambda b: b["at"])
 
     for svc, e in effects.items():    # the neighbor that gives water also goes to half demand
         if e.get("role") == "donor_50pct":

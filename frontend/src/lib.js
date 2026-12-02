@@ -14,6 +14,8 @@ export const STATE = {
   compromised: { color: "#ef4444", text: "HACKED" },
   down:        { color: "#f97316", text: "DOWN" },
   isolated:    { color: "#94a3b8", text: "ISOLATED" },
+  restored:    { color: "#16a34a", text: "WATER BACK" },    // Event Log only: the water plan's fix is ready
+  power_back:  { color: "#16a34a", text: "POWER BACK" },    // Event Log only: the grid is repaired (example)
 };
 
 export const MAX_T = 300; // minutes shown on the timeline (5 hours)
@@ -24,13 +26,14 @@ export async function fetchGraph() {
   return r.json();
 }
 
-export async function simulate(attacked, isolated, crews, attackTimes = {}, manualBypasses = []) {
+// bypassTimes = the minute the operator pressed each manual bypass (a late press helps later, not before)
+export async function simulate(attacked, isolated, crews, attackTimes = {}, manualBypasses = [], bypassTimes = {}) {
   const r = await fetch("/api/simulate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       attacked, isolated, crews, horizon: MAX_T,
-      attack_times: attackTimes, manual_bypasses: manualBypasses,
+      attack_times: attackTimes, manual_bypasses: manualBypasses, bypass_times: bypassTimes,
     }),
   });
   if (!r.ok) throw new Error("Simulation failed");
@@ -76,6 +79,7 @@ export async function ingestPreset(name, isolated = [], crews = 2) {
 export function stateAt(result, id, time) {
   const s = result?.status[id];
   if (!s || s.state === "ok") return null;
+  if (s.restored_at != null && time >= s.restored_at) return null;   // water back on (EE water plan)
   if (s.state === "isolated") return "isolated";
   if (s.compromised_at != null && s.compromised_at <= time) return "compromised";
   if (s.down_at != null && s.down_at <= time) return "down";
@@ -97,11 +101,44 @@ const postJson = (url, body) => getJson(url, {
 });
 // send the result that is on the screen, so the Water page always agrees with the map
 // scenario = what made this result, so the engine can ask the map if a manual valve would help
-export const fetchWaterFromMap = (result, crews, scenario = {}) => postJson("/api/water/map", {
+// res = what-if resources {generators, teams} (teams null = the repair crews)
+export const fetchWaterFromMap = (result, crews, scenario = {}, res = {}) => postJson("/api/water/map", {
   status: result.status, bypass_effects: result.bypass_effects ?? {}, crews,
   attacked: scenario.attacked ?? [], isolated: scenario.isolated ?? [],
   attack_times: scenario.attackTimes ?? {}, manual_bypasses: scenario.bypasses ?? [],
+  bypass_times: scenario.bypassTimes ?? {},
+  generators: res.generators ?? 2, teams: res.teams ?? null,
 });
+
+// Put the water plan into a result: when each place gets water back, and a line in the Event Log.
+// stateAt() then shows the place as normal again from that minute, on every page.
+export function withWater(result, water) {
+  if (!result || !water) return result;
+  const status = { ...result.status };
+  const events = [...result.events];
+  for (const b of water.restored ?? []) {
+    const s = status[b.node];
+    if (!s || s.state === "ok") continue;    // it does not fail in the 5 hours anyway
+    status[b.node] = { ...s, restored_at: b.at, restored_by: b.by };
+    if (b.at >= s.down_at) {
+      const power = b.kind === "power";
+      events.push({ t: b.at, node: b.node, state: power ? "power_back" : "restored",
+                    event: power ? `back on: ${b.by}` : `water back on: ${b.by}` });
+    }
+  }
+  // when water tankers reach each place (the map colors it blue "on tankers" instead of red)
+  for (const s of water.sites ?? []) {
+    if (!s.tankers) continue;
+    const svc = s.hospital_at != null ? "hospital_water" : s.id;    // Soroka's rows are about the hospital
+    const st = status[svc];
+    if (!st || st.state === "ok") continue;
+    if (st.tankers_from == null || s.tankers.from < st.tankers_from) {
+      status[svc] = { ...st, tankers_from: s.tankers.from, tankers_spare: !!s.tankers.spare };
+    }
+  }
+  events.sort((a, b) => a.t - b.t);
+  return { ...result, status, events, water };
+}
 
 // first minute each attacked part shows up in the Data Feed (same as App.jsx)
 export function feedAttackTimes(feed) {

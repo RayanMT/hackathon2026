@@ -24,6 +24,7 @@ class SimRequest(BaseModel):
     attacked: list[str] = []
     isolated: list[str] = []
     manual_bypasses: list[str] = []
+    bypass_times: dict[str, int] = {}    # minute the operator pressed each bypass (EE team)
     attack_times: dict[str, int] = {}
     horizon: int = 300  # minutes
     crews: int = 2      # repair teams available
@@ -38,7 +39,7 @@ def get_graph():
 def run_simulation(req: SimRequest):
     return simulate(
         db.load_graph(), req.attacked, req.isolated, req.horizon, req.crews,
-        req.attack_times, req.manual_bypasses,
+        req.attack_times, req.manual_bypasses, req.bypass_times,
     )
 
 class AskRequest(SimRequest):
@@ -115,16 +116,20 @@ def water_scenario(name: str):
 class WaterMapRequest(SimRequest):
     status: dict | None = None    # the result already shown on the map, so both pages agree
     bypass_effects: dict | None = None    # what the open manual pipes did in that result
+    generators: int = 2           # what-if: mobile generators for the water engine
+    teams: int | None = None      # what-if: technician teams (default = repair crews)
 
 
 @app.post("/api/water/map")
 def water_map(req: WaterMapRequest):
     graph = db.load_graph()
     crews = max(1, req.crews)
+    teams = max(1, min(6, req.teams or crews))
+    generators = max(0, min(6, req.generators))
     status, effects = req.status, req.bypass_effects
     if status is None:
         sim = simulate(graph, req.attacked, req.isolated, req.horizon, crews,
-                       req.attack_times, req.manual_bypasses)
+                       req.attack_times, req.manual_bypasses, req.bypass_times)
         status, effects = sim["status"], sim["bypass_effects"]
     missing = [n["id"] for n in graph["nodes"] if n["id"] not in status]
     if missing:
@@ -133,10 +138,12 @@ def water_map(req: WaterMapRequest):
     def can_save(valve, service):
         """Ask the team's simulate(): does opening this valve too save the place?"""
         with_valve = sorted(set(req.manual_bypasses) | {valve})
+        in_time = {k: v for k, v in req.bypass_times.items() if k != valve}    # pressed at the fault
         return service in simulate(graph, req.attacked, req.isolated, req.horizon, crews,
-                                   req.attack_times, with_valve)["bypass_effects"]
+                                   req.attack_times, with_valve, in_time)["bypass_effects"]
     known = bool(req.attacked or req.isolated)    # we know the scenario, not only its result
-    return report_from_map(graph, status, crews, effects, can_save if known else None)
+    pressed = {v: req.bypass_times.get(v) for v in req.manual_bypasses}    # None = pressed in time
+    return report_from_map(graph, status, teams, effects, can_save if known else None, generators, pressed)
 
 
 class WaterFeedRequest(BaseModel):

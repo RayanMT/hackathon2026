@@ -19,6 +19,13 @@
 .wt-legend i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .wt-legend .half { background: repeating-linear-gradient(45deg, var(--st-warning) 0 3px, #0b1220 3px 6px); }
 .wt-legend .fix { width: 10px; height: 10px; transform: rotate(45deg); background: var(--st-good); border: 2px solid #0b1220; }
+.wt-legend .fix.waiting { background: #0b1220; border-color: var(--st-good); }
+.wt-bar-label { fill: #052e16; font-size: 11px; font-weight: 700; pointer-events: none; }
+.wt-tanker { fill: #38bdf8; stroke: #0b1220; stroke-width: 2; }
+.wt-legend .tanker { width: 10px; height: 10px; border-radius: 50%; background: #38bdf8; }
+.wt-press { cursor: pointer; }
+.wt-press:hover rect:last-child { fill: #14532d; }
+.open-now { margin-left: 6px; padding: 2px 8px; font-size: 12px; }
 
 .chip.green { background: #052e16; color: #86efac; border-color: #166534; }
 
@@ -37,12 +44,19 @@
 .act-card.critical .act-clock { color: #ff6b6b; }
 .act-card.warning .act-clock { color: var(--st-warning); }
 .act-text { font-size: 16px; font-weight: 700; color: var(--text); line-height: 1.3; }
-.act-place { font-size: 12.5px; color: var(--muted); }
+.act-place { font-size: 12.5px; color: var(--muted); min-height: 24px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .act-foot { font-size: 12.5px; color: var(--muted); margin: -6px 0 14px; }
 .act-foot a { cursor: pointer; }
 .act-empty { border-left-color: var(--st-good); cursor: default; }
 /* narrow screens: the cards go under each other instead of squeezing */
 @media (max-width: 1180px) { .act-cards { grid-template-columns: 1fr; } .act-card { flex-direction: column; } }
+
+/* ---------- resources what-if (Water page) ---------- */
+.whatif { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 28px; }
+.impact-label { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.stepper-row { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.whatif .stepper button { min-width: 28px; }
+.whatif .hint a { cursor: pointer; }
 
 /* ---------- presentation mode (projector) ---------- */
 /* Bigger text on the normal pages. The two maps keep their size, so clicks on the map stay exact. */

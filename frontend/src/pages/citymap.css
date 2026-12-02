@@ -79,6 +79,17 @@
   fill: #10b981; fill-opacity: 0.24;
   stroke: #34d399; stroke-dasharray: 8 4;
 }
+.geo-poly.status-restored {   /* water back on: the EE plan's fix is ready */
+  fill: #22c55e; fill-opacity: 0.26;
+  stroke: #4ade80;
+}
+.geo-poly.status-tankers {     /* tap is dry, water tankers are there (EE plan) */
+  fill: #38bdf8; fill-opacity: 0.32;
+  stroke: #7dd3fc; stroke-dasharray: 6 3;
+}
+.geo-poly.restored-edge {     /* water back, but quality still not guaranteed: yellow with a green edge */
+  stroke: #4ade80; stroke-dasharray: none;
+}
 .geo-poly.status-outage {
   fill: #dc2626;
   stroke: #f87171;
@@ -154,6 +165,8 @@
 .geo-st-warning { background: #c2410c; }
 .geo-st-quality { background: #a16207; }
 .geo-st-outage { background: #dc2626; }
+.geo-st-restored { background: #16a34a; }
+.geo-st-tankers { background: #0284c7; }
 
 /* Parallel Live Telemetry Stream Dock inside Be'er Sheva Map */
 .geo-feed-dock {

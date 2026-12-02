@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fetchGraph, fetchPresets, ingestPreset, ingestText, simulate, MAX_T, impactAt } from "./lib";
+import { fetchGraph, fetchPresets, ingestPreset, ingestText, simulate, MAX_T, impactAt, fetchWaterFromMap, withWater } from "./lib";
 import Overview from "./pages/Overview";
 import TwinPage from "./pages/TwinPage";
 import CityMapPage from "./pages/CityMapPage";
@@ -60,6 +60,7 @@ export default function App() {
   const [attacked, setAttacked] = useState([]);
   const [isolated, setIsolated] = useState([]);
   const [bypasses, setBypasses] = useState([]); // air-gapped manual field valves/bypasses
+  const [bypassTimes, setBypassTimes] = useState({}); // EE team: minute each bypass was pressed
   const [crews, setCrews] = useState(2);
   const [result, setResult] = useState(null);
   const [time, setTime] = useState(MAX_T);
@@ -154,7 +155,7 @@ export default function App() {
   // Whenever the live stream crosses a new attack line OR operator isolates/opens a bypass live, re-simulate in place!
   useEffect(() => {
     if (!feedReport) return;
-    const key = `${feedAttackedSoFar.map((id) => `${id}@${feedAttackTimesSoFar[id]}`).join(",")}|${isolated.join(",")}|${bypasses.join(",")}|${crews}`;
+    const key = `${feedAttackedSoFar.map((id) => `${id}@${feedAttackTimesSoFar[id]}`).join(",")}|${isolated.join(",")}|${bypasses.map((b) => `${b}@${bypassTimes[b]}`).join(",")}|${crews}`;
     if (key === lastFeedAttackKeyRef.current) return;
     lastFeedAttackKeyRef.current = key;
 
@@ -164,12 +165,12 @@ export default function App() {
       return;
     }
     let cancelled = false;
-    simulate(feedAttackedSoFar, isolated, crews, feedAttackTimesSoFar, bypasses).then((sim) => {
+    simulate(feedAttackedSoFar, isolated, crews, feedAttackTimesSoFar, bypasses, bypassTimes).then((sim) => {
       if (cancelled) return;
       setResult(sim);
     });
     return () => { cancelled = true; };
-  }, [feedAttackedSoFar, feedAttackTimesSoFar, isolated, bypasses, crews, feedReport]);
+  }, [feedAttackedSoFar, feedAttackTimesSoFar, isolated, bypasses, bypassTimes, crews, feedReport]);
 
   function startFeedFromData(data) {
     lastFeedAttackKeyRef.current = "__reset__";
@@ -225,6 +226,24 @@ export default function App() {
     lastAutoPausedLineRef.current = -1;
   }
 
+  // Water plan of the EE team, fetched once for each result. All pages use it, so the map colors,
+  // the Event Log, Recovery, Water and Overview show the same "water back on" times.
+  const [waterRes, setWaterRes] = useState({ generators: 2, teams: null });    // what-if resources
+  const [water, setWater] = useState(null);    // { result, report } - the report belongs to that result
+  useEffect(() => {
+    if (!result) { setWater(null); return; }
+    let old = false;
+    const scenario = { attacked, isolated, bypasses, bypassTimes, attackTimes: feedReport ? feedAttackTimesSoFar : {} };
+    fetchWaterFromMap(result, crews, scenario, waterRes)
+      .then((report) => { if (!old) setWater({ result, report }); })
+      .catch(() => {});
+    return () => { old = true; };
+  }, [result, waterRes]);
+  const shown = useMemo(
+    () => (water && water.result === result ? withWater(result, water.report) : result),
+    [result, water]
+  );
+
   const labels = useMemo(() => Object.fromEntries((graph?.nodes ?? []).map((n) => [n.id, n.label])), [graph]);
   const nodeTypesById = useMemo(() => Object.fromEntries((graph?.nodes ?? []).map((n) => [n.id, n.type])), [graph]);
 
@@ -246,12 +265,17 @@ export default function App() {
   };
 
   async function toggleBypass(id) {
-    const next = bypasses.includes(id) ? bypasses.filter((x) => x !== id) : [...bypasses, id];
+    const opening = !bypasses.includes(id);
+    const next = opening ? [...bypasses, id] : bypasses.filter((x) => x !== id);
+    // EE team: remember WHEN it was pressed (scenario clock). Before Run it counts as pressed at T+0.
+    const nextTimes = { ...bypassTimes };
+    if (opening) nextTimes[id] = result ? time : 0; else delete nextTimes[id];
     setBypasses(next);
+    setBypassTimes(nextTimes);
     // If a manual scenario is active (non-feed), re-run immediately so the operator sees the bypass save neighborhoods live!
     if (attacked.length && result && !feedReport) {
       try {
-        const sim = await simulate(attacked, isolated, crews, {}, next);
+        const sim = await simulate(attacked, isolated, crews, {}, next, nextTimes);
         setResult(sim);
       } catch {
         setBackendErr("Simulation request failed — check Backend on port 8000.");
@@ -261,7 +285,7 @@ export default function App() {
 
   async function run() {
     try {
-      setResult(await simulate(attacked, isolated, crews, {}, bypasses));
+      setResult(await simulate(attacked, isolated, crews, {}, bypasses, bypassTimes));
       setTime(0);
       setPlaying(true);
     } catch {
@@ -273,6 +297,7 @@ export default function App() {
     setAttacked([]);
     setIsolated([]);
     setBypasses([]);
+    setBypassTimes({});
     changed();
   }
 
@@ -287,7 +312,7 @@ export default function App() {
   }
   if (!graph) return <div className="loading">Loading digital twin…</div>;
 
-  const { pct } = impactAt(graph, result, time);
+  const { pct } = impactAt(graph, shown, time);
   const alert = !result ? "normal" : pct >= 50 ? "critical" : pct > 0 ? "warning" : "normal";
   const alertText = { normal: "SYSTEM NORMAL", warning: "DEGRADED", critical: "CRITICAL" }[alert];
 
@@ -313,7 +338,8 @@ export default function App() {
   };
 
   const shared = {
-    graph, result, time, setTime, playing, setPlaying, attacked, isolated, bypasses, toggleBypass,
+    graph, result: shown, time, setTime, playing, setPlaying, attacked, isolated, bypasses, toggleBypass,
+    waterRes, setWaterRes,
     mode, setMode, crews, setCrews: (c) => { setCrews(c); if (!feedReport) changed(); }, onNodeClick, run, clear, labels, go: setPage,
     feed,
   };
