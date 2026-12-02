@@ -1,7 +1,9 @@
 import { TYPE, STATE, impactAt } from "../lib";
+import ActionCards from "../components/ActionCards";
 
 // Dashboard: the "big picture" of the city right now
-export default function Overview({ graph, result, time, go }) {
+export default function Overview(props) {
+  const { graph, result, time, go } = props;
   const { pct, lost, services } = impactAt(graph, result, time);
   const counts = Object.keys(TYPE).map((k) => [k, graph.nodes.filter((n) => n.type === k).length]);
   const upcoming = result
@@ -22,6 +24,8 @@ export default function Overview({ graph, result, time, go }) {
           {result ? "Open digital twin →" : "▶ Start a scenario"}
         </button>
       </div>
+
+      <ActionCards {...props} />
 
       <div className="kpis four">
         <div className="kpi"><span>Service impact</span>

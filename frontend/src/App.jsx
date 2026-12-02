@@ -7,6 +7,7 @@ import FeedIngestPage from "./pages/FeedIngestPage";
 import WhatIf from "./pages/WhatIf";
 import Recovery from "./pages/Recovery";
 import Water from "./pages/Water";
+import "./water.css";
 import Events from "./pages/Events";
 import Assets from "./pages/Assets";
 import Assistant from "./pages/Assistant";
@@ -23,10 +24,35 @@ const PAGES = [
   { id: "assets",   icon: "🏗️", name: "Assets" },
   { id: "ai",       icon: "🤖", name: "AI Assistant" },
 ];
+// Presentation mode (projector): bigger text, and these pages leave the menu
+const MORE_PAGES = ["whatif", "recovery", "assets", "ai"];
 
 export default function App() {
   const [page, setPage] = useState("overview");
   const [graph, setGraph] = useState(null);
+  const [present, setPresent] = useState(() => localStorage.getItem("present") === "1");
+
+  // Presentation mode: button in the menu, or the P key.
+  // e.code = the physical key, so it also works with the Hebrew keyboard (there the key types "פ").
+  // Ignored only while typing text; on the slider or a button it works.
+  useEffect(() => { localStorage.setItem("present", present ? "1" : "0"); }, [present]);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.code !== "KeyP" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const el = e.target;
+      const typing = el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT" ||
+        (el.tagName === "INPUT" && !["range", "checkbox", "radio", "button", "submit"].includes(el.type));
+      if (typing) return;
+      e.preventDefault();
+      setPresent((v) => !v);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Playback speed: minutes of the scenario per real second (was 12.5, too fast to read)
+  const [speed, setSpeed] = useState(() => +localStorage.getItem("speed") || 2);
+  useEffect(() => { localStorage.setItem("speed", String(speed)); }, [speed]);
   const [backendErr, setBackendErr] = useState("");
 
   // Shared scenario state across all pages
@@ -58,14 +84,14 @@ export default function App() {
     fetchPresets().then(setFeedPresets).catch(() => setFeedPresets([]));
   }, []);
 
-  // Simulation playback clock (runs smoothly up to MAX_T = 300 min)
+  // Simulation playback clock (runs smoothly up to MAX_T = 300 min), `speed` minutes per second
   useEffect(() => {
     if (!playing) return;
     const id = setInterval(() => {
       setTime((t) => (t >= MAX_T ? (setPlaying(false), MAX_T) : t + 1));
-    }, 80);
+    }, 1000 / speed);
     return () => clearInterval(id);
-  }, [playing]);
+  }, [playing, speed]);
 
   // Live telemetry stream ticker (1 line = 1 minute, synced 1:1 with T+0..T+300m)
   useEffect(() => {
@@ -293,7 +319,7 @@ export default function App() {
   };
 
   return (
-    <div className="app">
+    <div className={"app" + (present ? " present" : "")}>
       <nav className="sidebar">
         <div className="brand">
           <span className="logo">💧</span>
@@ -303,14 +329,30 @@ export default function App() {
           </div>
         </div>
         {PAGES.map((p) => (
-          <button key={p.id} className={"nav" + (page === p.id ? " active" : "")} onClick={() => setPage(p.id)}>
+          <button key={p.id} className={"nav" + (page === p.id ? " active" : "") + (MORE_PAGES.includes(p.id) && page !== p.id ? " more" : "")} onClick={() => setPage(p.id)}>
             <span>{p.icon}</span>{p.name}
             {p.id === "feed" && feedStreaming && <span style={{ marginLeft: "auto", color: "#ef4444", fontSize: 10, fontWeight: 700 }}>LIVE</span>}
           </button>
         ))}
         <div className="sidebar-foot">
+          <button className="ghost small present-btn" onClick={() => setPresent((v) => !v)} title="Projector mode (key: P)">
+            {present ? "Exit presentation (P)" : "Presentation (P)"}
+          </button>
           <span className={"status-pill " + alert}>● {alertText}</span>
           <span className="clock">T + {time} min</span>
+          {result && !feedReport && (
+            <div className="play-ctl" title="Scenario clock: play / pause and speed (minutes per second)">
+              <button className="ghost small" onClick={() => { if (time >= MAX_T) setTime(0); setPlaying(!playing); }}>
+                {playing ? "❚❚" : "▶"}
+              </button>
+              {[1, 2, 10].map((s) => (
+                <button key={s} className={"ghost small" + (speed === s ? " on" : "")} onClick={() => setSpeed(s)}>
+                  {s}×
+                </button>
+              ))}
+              <span className="play-unit">min/s</span>
+            </div>
+          )}
           {feedReport && (
             <span className="clock" style={{ color: feedStreaming ? "#38bdf8" : "var(--muted)" }}>
               Feed: L{feedCursor}/{feedReport.lines.length}

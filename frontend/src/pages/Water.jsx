@@ -1,5 +1,14 @@
 import { useEffect, useState } from "react";
-import { fetchWaterScenarios, fetchWaterScenario, fetchWaterFromMap, fetchWaterFeed } from "../lib";
+import { fetchWaterScenarios, fetchWaterScenario, fetchWaterFromMap, fetchWaterFeed, feedAttackTimes } from "../lib";
+import WaterTimeline from "../components/WaterTimeline";
+import "../water.css";
+
+// The team's manual buttons on the Be'er Sheva Map
+const BYPASS_NAMES = {
+  valve_south_to_north: "Manual Pipe: South -> North",
+  valve_north_to_south: "Manual Pipe: North -> South",
+  manual_chlorination: "Manual Chlorination",
+};
 
 const CAUSE = {
   normal: "Normal",
@@ -29,6 +38,16 @@ const POSSIBLE_REASONS = {
   unknown: ["More than one cause at the same time", "Wrong or missing measurement", "A fault that is not in our list"],
 };
 
+// "Water until" for one row, with the Event Log time when it is not the same number
+function until(s) {
+  if (s.map_safe) return `safe: ${s.job?.donor ? "pipe open" : "chlorination on"}`;
+  const extra = [];
+  if (s.hospital_at != null && s.hospital_at !== s.empty) extra.push(`hospital T+${s.hospital_at}`);
+  if (s.log_at !== s.empty) extra.push(`Event Log T+${s.log_at}`);
+  const main = s.cause === "sensor_lost" ? `quality T+${s.empty}` : `T+${s.empty}`;
+  return extra.length ? `${main} (${extra.join(", ")})` : main;
+}
+
 const T = (m) => (m === null || m === undefined ? "–" : `T+${m}`);
 
 // Tank volume on the scenario clock: do nothing vs. our plan
@@ -55,7 +74,7 @@ function TankChart({ forecast, time }) {
   );
 }
 
-export default function Water({ attacked, isolated, result, crews, time, labels, go, feed }) {
+export default function Water({ attacked, isolated, bypasses = [], result, crews, time, labels, go, feed }) {
   const [scenarios, setScenarios] = useState([]);
   const [source, setSource] = useState("map"); // "map" or a scenario name
   const [report, setReport] = useState(null);
@@ -69,7 +88,8 @@ export default function Water({ attacked, isolated, result, crews, time, labels,
     let old = false;
     setReport(null); setError(false);
     if (source === "map" && !result) return;
-    const load = source === "map" ? fetchWaterFromMap(result, crews) : fetchWaterScenario(source);
+    const scenario = { attacked, isolated, bypasses, attackTimes: feed?.report ? feedAttackTimes(feed) : {} };
+    const load = source === "map" ? fetchWaterFromMap(result, crews, scenario) : fetchWaterScenario(source);
     load.then((r) => { if (!old) setReport(r); }).catch(() => { if (!old) setError(true); });
     return () => { old = true; };
   }, [source, result, crews]);
@@ -85,13 +105,15 @@ export default function Water({ attacked, isolated, result, crews, time, labels,
 
   const sites = report?.sites ?? [];
   const soroka = sites.find((s) => s.kind === "soroka");
-  // the earliest row about Soroka: its tank, or a check of its tank
+  // Soroka: when its tank is empty, and when the hospital itself has no water
   const sorokaRows = sites.filter((s) => s.hospital_at != null);
-  const sorokaUntil = sorokaRows.length ? Math.min(...sorokaRows.map((s) => s.empty)) : null;
+  const tankRows = sorokaRows.filter((s) => (s.node ?? s.id) === "water_tank");
+  const tankEmpty = tankRows.length ? Math.min(...tankRows.map((s) => s.empty)) : null;
+  const hospitalDry = sorokaRows.length ? Math.min(...sorokaRows.map((s) => s.hospital_at)) : null;
   const S = sites.find((s) => s.id === picked) ?? sites[0];
   const now = source === "map" ? time : null; // prepared scenarios have no clock on the screen
   // water quality is not "no water"
-  const dry = sites.filter((s) => s.kind !== "treatment" && s.cause !== "sensor_lost");
+  const dry = sites.filter((s) => s.kind !== "treatment" && s.cause !== "sensor_lost" && !s.map_safe);
   const first = dry.length ? Math.min(...dry.map((s) => s.empty)) : null;
   const R = report?.resources;
   const shownDiagnosis = diagnosis.filter((d) => d.minute <= (feed?.cursor ?? 0));
@@ -118,6 +140,7 @@ export default function Water({ attacked, isolated, result, crews, time, labels,
           <div className="chips">
             {attacked.map((id) => <span key={id} className="chip red">🎯 {labels[id]}</span>)}
             {isolated.map((id) => <span key={id} className="chip gray">⛔ {labels[id]}</span>)}
+            {bypasses.map((id) => <span key={id} className="chip green">🔧 {BYPASS_NAMES[id] ?? id} (open)</span>)}
           </div>
         )}
       </section>
@@ -127,6 +150,13 @@ export default function Water({ attacked, isolated, result, crews, time, labels,
         <section className="card empty">
           <div className="empty-icon">💧</div>
           <p>Run a scenario on the <a onClick={() => go("twin")}>Digital Twin</a> page, or choose a prepared scenario above.</p>
+        </section>
+      )}
+
+      {report && sites.length > 0 && (
+        <section className="card">
+          <h3>At a glance: who is OK and who is late</h3>
+          <WaterTimeline sites={sites} time={now} picked={S?.id} onPick={setPicked} />
         </section>
       )}
 
@@ -145,8 +175,10 @@ export default function Water({ attacked, isolated, result, crews, time, labels,
           {sites.length > 0 && (
             <>
               <div className="kpis four">
-                <div className="kpi"><span>Soroka water until</span>
-                  <b className={sorokaUntil !== null ? "red" : report.soroka_risk ? "orange" : "green"}>{sorokaUntil !== null ? T(sorokaUntil) : report.soroka_risk ? "at risk" : "safe"}</b></div>
+                <div className="kpi"><span>Soroka tank empty</span>
+                  <b className={tankEmpty !== null ? "red" : report.soroka_risk || hospitalDry !== null ? "orange" : "green"}>
+                    {tankEmpty !== null ? T(tankEmpty) : report.soroka_risk ? "at risk" : hospitalDry !== null ? "check" : "safe"}
+                    {hospitalDry !== null && <small>hospital {T(hospitalDry)}</small>}</b></div>
                 <div className="kpi"><span>Soroka fix ready</span>
                   <b className="green">{soroka ? T(soroka.ready) : "–"}</b></div>
                 <div className="kpi"><span>First place without water</span><b className="orange">{T(first)}</b></div>
@@ -163,7 +195,7 @@ export default function Water({ attacked, isolated, result, crews, time, labels,
                         <td>{s.priority}</td>
                         <td><b>{s.name}</b></td>
                         <td className="mono">{T(s.fault)}</td>
-                        <td className="mono">{T(s.empty)}</td>
+                        <td className="mono">{until(s)}</td>
                         <td className="mono">{T(s.ready)}</td>
                         <td className={s.in_time ? "green" : "red"}>{s.kind === "check" ? "check" : s.margin === null ? "no fix" : `${s.margin} min`}</td>
                         <td className="mono">{s.reduction ? (s.reduction.start === s.fault ? `now (${T(s.fault)})` : T(s.reduction.start)) : "–"}</td>

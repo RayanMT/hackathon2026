@@ -96,7 +96,19 @@ const postJson = (url, body) => getJson(url, {
   body: JSON.stringify(body),
 });
 // send the result that is on the screen, so the Water page always agrees with the map
-export const fetchWaterFromMap = (result, crews) => postJson("/api/water/map", { status: result.status, crews });
+// scenario = what made this result, so the engine can ask the map if a manual valve would help
+export const fetchWaterFromMap = (result, crews, scenario = {}) => postJson("/api/water/map", {
+  status: result.status, bypass_effects: result.bypass_effects ?? {}, crews,
+  attacked: scenario.attacked ?? [], isolated: scenario.isolated ?? [],
+  attack_times: scenario.attackTimes ?? {}, manual_bypasses: scenario.bypasses ?? [],
+});
+
+// first minute each attacked part shows up in the Data Feed (same as App.jsx)
+export function feedAttackTimes(feed) {
+  const times = {};
+  for (const d of feed?.detectionsSoFar ?? []) if (!(d.node_id in times)) times[d.node_id] = d.line_no;
+  return times;
+}
 export const fetchWaterFeed = (lines) => postJson("/api/water/feed", { lines });
 
 // Is node `id` broken at minute `time` in this result?
